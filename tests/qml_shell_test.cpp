@@ -78,7 +78,9 @@ private slots:
         log->forceActiveFocus(); QTest::qWait(60);
         const auto logBounds=log->mapRectToScene(log->boundingRect());
         const auto scrollBounds=scroll->mapRectToScene(scroll->boundingRect());
-        QVERIFY(logBounds.top()>=scrollBounds.top()); QVERIFY(logBounds.bottom()<=scrollBounds.bottom());
+        QVERIFY(logBounds.top()>=scrollBounds.top());
+        QVERIFY2(logBounds.bottom()<=scrollBounds.bottom(),qPrintable(QString("Log bottom %1 exceeds viewport bottom %2 (log height %3, viewport height %4)")
+            .arg(logBounds.bottom(),0,'g',17).arg(scrollBounds.bottom(),0,'g',17).arg(logBounds.height()).arg(scrollBounds.height())));
         QVERIFY(capture("export-large-details"));
         toggle->forceActiveFocus(); QTest::keyClick(window,Qt::Key_Space);
         QTRY_VERIFY(!path->isVisible());

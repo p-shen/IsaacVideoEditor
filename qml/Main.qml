@@ -768,6 +768,8 @@ ApplicationWindow {
             ScrollView {
                 id: exportScroll
                 objectName: "exportDetailsScroll"
+                onContentHeightChanged: Qt.callLater(window.revealFocusedControl)
+                onHeightChanged: Qt.callLater(window.revealFocusedControl)
                 implicitHeight: exportDetails.implicitHeight
                 Layout.fillWidth: true
                 Layout.fillHeight: true
