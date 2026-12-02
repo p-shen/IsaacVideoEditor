@@ -92,6 +92,7 @@ ColumnLayout {
         Layout.fillWidth: true; Layout.margins: 6; spacing: 3
         BrowserAction { text: "Import"; onClicked: controller.importDialog() }
         BrowserAction { text: "Remove source"; enabled: controller.selectedSource >= 0; onClicked: controller.confirmRemoveSource(controller.selectedSource) }
+        BrowserAction { text: "Insert as overlay"; enabled: controller.duration > 0 && controller.currentSource.kind === "video" && controller.currentSource.validRange === true && !controller.loading; onClicked: controller.insertSourceOverlay() }
         BrowserAction { text: "Import and append…"; onClicked: controller.importAndAppendDialog() }
     }
 }

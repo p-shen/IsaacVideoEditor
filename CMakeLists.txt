@@ -40,6 +40,7 @@ if(WIN32)
 endif()
 
 add_library(isaac_ui
+    src/dji_slo_recovery.cpp
     src/performance_report.cpp
     src/recovery_store.cpp
     src/editor_jobs.cpp
@@ -129,6 +130,14 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
 find_package(Qt6 6.6 REQUIRED COMPONENTS Test)
+add_executable(dji_slo_recovery_test tests/dji_slo_recovery_test.cpp)
+target_link_libraries(dji_slo_recovery_test PRIVATE isaac_ui Qt6::Test)
+add_test(NAME dji_slo_recovery_test COMMAND dji_slo_recovery_test)
+set_tests_properties(dji_slo_recovery_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+add_executable(dji_slo_gui_test tests/dji_slo_gui_test.cpp src/theme.cpp assets/assets.qrc)
+target_link_libraries(dji_slo_gui_test PRIVATE isaac_ui Qt6::Test)
+add_test(NAME dji_slo_gui_test COMMAND dji_slo_gui_test)
+set_tests_properties(dji_slo_gui_test PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;SDL_AUDIODRIVER=dummy")
 add_executable(subtitle_models_test tests/subtitle_models_test.cpp src/subtitle_models.cpp)
 target_include_directories(subtitle_models_test PRIVATE src)
 target_link_libraries(subtitle_models_test PRIVATE Qt6::Network Qt6::Test)

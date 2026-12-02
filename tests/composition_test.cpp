@@ -215,6 +215,12 @@ private slots:
   const auto small=frameAt(p,10,80,80);QVERIFY(small.pixelColor(40,40).blue()>240);
   p.visualOverlays.clear();p.clips[0].transform.framing="fit";QVERIFY(frameAt(p,10,160,160).pixelColor(10,10).value()<20);
   p.clips[0].transform.framing="fill";QVERIFY(frameAt(p,10,160,160).pixelColor(10,10).red()>150);
+  Project inherited;inherited.canvasWidth=160;inherited.canvasHeight=160;inherited.defaultClipFraming="fill";
+  QCOMPARE(inherited.insertClipAtFrame({p.clips[0].path,0,.5},0),0);
+  QCOMPARE(frameAt(inherited,10,160,160),frameAt(p,10,160,160));
+  QVERIFY2(Media::exportMp4(inherited,d.filePath("default-fill.mp4"),{},&e),qPrintable(e));
+  Project filledExport;filledExport.clips={{d.filePath("default-fill.mp4"),0,.5}};
+  QVERIFY(frameAt(filledExport,10,160,160).pixelColor(10,10).red()>120);
   p.clips[0].transform.framing="crop";p.clips[0].transform.cropRight=.5;p.clips[0].transform.cropBottom=.5;const auto crop=frameAt(p,10,160,160);QVERIFY(crop.pixelColor(80,80).red()>150);QVERIFY(crop.pixelColor(80,80).green()<80);
  }
  void rendersTransformsAndLayers() {

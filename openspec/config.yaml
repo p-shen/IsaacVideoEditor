@@ -1,0 +1,6 @@
+schema: spec-driven
+context: |
+  IsaacVideoEditor is a local C++17 desktop editor using Qt 6.6+ Quick/QML,
+  MLT 7 and bundled FFmpeg/ffprobe. Preserve original media and the 60 fps
+  editing/export timebase. Keep media work off the UI thread, reuse existing
+  import/undo paths, and verify QML interactions and synthetic media.

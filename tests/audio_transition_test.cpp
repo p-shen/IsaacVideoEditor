@@ -285,6 +285,32 @@ private slots:
         auto c=colorAt(*rendered,45);QVERIFY(std::abs(c.red()-a.red())<15&&std::abs(c.blue()-a.blue())<15);
         QVERIFY(p.setTransition(1,"cut",0));QCOMPARE(p.transitionFramesBefore(1),0);QCOMPARE(p.transitionFramesBefore(2),29);
     }
+    void overlayAudioUsesSourceTrimGainFadesAndOriginalWithProxy() {
+        QTemporaryDir dir;const auto media=dir.filePath("narration.mov"),proxy=dir.filePath("silent.mp4"),base=dir.filePath("base.mp4");
+        QString ffmpeg=QStandardPaths::findExecutable("ffmpeg");if(ffmpeg.isEmpty())ffmpeg="/opt/homebrew/bin/ffmpeg";
+        QProcess create;create.start(ffmpeg,{"-v","error","-f","lavfi","-i","color=c=blue:s=160x90:r=60:d=3","-f","lavfi","-i","aevalsrc=if(lt(t\\,0.5)\\,0\\,0.4*sin(2*PI*600*t)):s=48000:d=3","-c:v","libx264","-c:a","pcm_s16le","-y",media});
+        QVERIFY(create.waitForFinished(20000));QVERIFY2(create.exitCode()==0,create.readAllStandardError());
+        create.start(ffmpeg,{"-v","error","-i",media,"-an","-c:v","copy","-y",proxy});QVERIFY(create.waitForFinished(10000));QCOMPARE(create.exitCode(),0);
+        create.start(ffmpeg,{"-v","error","-f","lavfi","-i","color=c=red:s=160x90:r=60:d=3","-c:v","libx264","-y",base});QVERIFY(create.waitForFinished(10000));QCOMPARE(create.exitCode(),0);
+        Mlt::Profile profile;Media::configureOutputProfile(profile,160,90);
+        auto peak=[&](const Project &p,int at){QString error;auto t=Media::buildTimeline(p,profile,&error);if(!t)return -1.;t->set_speed(1);t->seek(at);std::unique_ptr<Mlt::Frame> f(t->get_frame());mlt_audio_format format=mlt_audio_f32le;int rate=48000,channels=2,samples=800;auto *data=static_cast<float*>(f->get_audio(format,rate,channels,samples));if(!data)return -2.;double value=0;for(int i=0;i<samples*channels;++i)value=std::max(value,double(std::abs(data[i])));return value;};
+        Project p;p.clips={{base,0,3}};VisualOverlay o;o.path=media;o.sourceInFrame=60;o.startFrame=30;o.durationFrames=90;o.audio={0,false,0,0};o.transform.scale.value=.3;o.transform.x.value=.8;o.transform.y.value=.8;p.visualOverlays={o};
+        const double baseline=peak(p,60);QVERIFY(baseline>.25&&baseline<.5);QVERIFY(peak(p,29)<.00001);QVERIFY(peak(p,120)<.00001);
+        p.visualOverlays[0].audio.gainDb=-6;QVERIFY(std::abs(peak(p,60)/baseline-.5012)<.03);
+        p.visualOverlays[0].audio.muted=true;QVERIFY(peak(p,60)<.00001);p.visualOverlays[0].audio={0,false,30,30};
+        QVERIFY(peak(p,30)<baseline*.04);QVERIFY(peak(p,119)<baseline*.04);
+        p.visualOverlays[0].path=proxy;p.visualOverlays[0].sourceInFrame=0;p.visualOverlays[0].sourceFrameOffset=60;p.visualOverlays[0].audioSourcePath=media;
+        QVERIFY(std::abs(peak(p,60)-baseline)<.01);p.visualLaneVisible[0]=false;QVERIFY(std::abs(peak(p,60)-baseline)<.01);
+        auto original=p;original.visualLaneVisible[0]=true;original.visualOverlays[0].path=media;original.visualOverlays[0].sourceInFrame=60;original.visualOverlays[0].sourceFrameOffset=0;original.visualOverlays[0].audioSourcePath.clear();
+        const auto output=dir.filePath("mix.mp4");QString error;QVERIFY2(Media::exportMp4(original,output,{},&error),qPrintable(error));Project exported;exported.clips={{output,0,3}};
+        QVERIFY(std::abs(peak(exported,60)-baseline)<baseline*.08);QVERIFY(peak(exported,15)<baseline*.02);QVERIFY(peak(exported,145)<baseline*.02);
+        auto color=[&](const Project &edit,int at,int x,int y){auto t=Media::buildTimeline(edit,profile);if(!t)return QColor{};t->seek(at);std::unique_ptr<Mlt::Frame> f(t->get_frame());auto format=mlt_image_rgba;int w=160,h=90;uint8_t *pixels=nullptr;if(mlt_frame_get_image(f->get_frame(),&pixels,&format,&w,&h,0)||!pixels)return QColor{};return QImage(pixels,w,h,w*4,QImage::Format_RGBA8888).pixelColor(x,y);};
+        for(int at:{15,60,145}){const auto expected=color(original,at,128,72),actual=color(exported,at,128,72);QVERIFY(std::abs(expected.blue()-actual.blue())<18);QVERIFY(std::abs(expected.red()-actual.red())<18);if(at==60)QVERIFY(actual.blue()>220);else QVERIFY(actual.red()>220);}
+        QVERIFY(color(exported,60,80,45).red()>220);
+        p.visualOverlays.append(p.visualOverlays[0]);QVERIFY(std::abs(peak(p,60)-baseline*2)<.02);
+        p.visualOverlays[0].audio.muted=true;p.visualOverlays[1].audio.muted=true;QVERIFY(peak(p,60)<.00001);
+        p.visualOverlays.resize(1);p.visualOverlays[0].audio={0,false,0,0};p.visualOverlays[0].audioSourcePath.clear();p.visualOverlays[0].sourceFrameOffset=0;QVERIFY(peak(p,60)<.00001);
+    }
     void renderedAudioHasGainMuteFadesAndLoop() {
         QTemporaryDir dir;const auto media=dir.filePath("tone.mov");const auto wav=dir.filePath("voice.wav");
         QString ffmpeg=QStandardPaths::findExecutable("ffmpeg");if(ffmpeg.isEmpty())ffmpeg="/opt/homebrew/bin/ffmpeg";

@@ -2,7 +2,7 @@
 #include <QtMath>
 #include <algorithm>
 bool VisualOverlay::operator==(const VisualOverlay &o) const {
-    return path==o.path&&sourceInFrame==o.sourceInFrame&&durationFrames==o.durationFrames&&startFrame==o.startFrame&&lane==o.lane&&hostId==o.hostId&&hostSourceFrame==o.hostSourceFrame&&transform==o.transform;
+    return path==o.path&&sourceInFrame==o.sourceInFrame&&durationFrames==o.durationFrames&&startFrame==o.startFrame&&lane==o.lane&&hostId==o.hostId&&hostSourceFrame==o.hostSourceFrame&&transform==o.transform&&audio==o.audio;
 }
 int Project::overlayStartFrame(int index) const {
     if(index<0||index>=visualOverlays.size())return -1;

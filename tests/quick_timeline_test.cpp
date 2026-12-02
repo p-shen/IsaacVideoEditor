@@ -85,6 +85,16 @@ void beginDrag(Scene &s, const QPoint &from, const QPoint &to, Qt::KeyboardModif
 class QuickTimelineTest : public QObject {
     Q_OBJECT
 private slots:
+    void overlayMoveTrimAndEscape(){
+        Scene scene;auto p=sequence();VisualOverlay o;o.path="talk.mp4";o.startFrame=60;o.sourceInFrame=30;o.durationFrames=120;p.visualOverlays={o};
+        scene.window.resize(1000,500);scene.view->setSize({1000,500});scene.view->setProject(p,{8,8,8});
+        QSignalSpy selected(scene.view,&QuickTimeline::overlaySelected),moves(scene.view,&QuickTimeline::overlayTimingRequested),ends(scene.view,&QuickTimeline::overlayGestureFinished);
+        auto center=scene.view->overlayRect(0).center().toPoint();QTest::mousePress(&scene.window,Qt::LeftButton,Qt::NoModifier,center);QTest::mouseMove(&scene.window,center+QPoint(40,0));QTest::mouseRelease(&scene.window,Qt::LeftButton,Qt::NoModifier,center+QPoint(40,0));
+        QCOMPARE(selected.count(),1);QVERIFY(!moves.isEmpty());QVERIFY(moves.last()[1].toInt()>60);QCOMPARE(moves.last()[2].toInt(),30);QCOMPARE(ends.last()[0].toBool(),false);
+        const auto edge=scene.view->overlayRect(0).topLeft().toPoint()+QPoint(2,12);QTest::mousePress(&scene.window,Qt::LeftButton,Qt::NoModifier,edge);QTest::mouseMove(&scene.window,edge+QPoint(35,0));QTest::keyClick(&scene.window,Qt::Key_Escape);QTest::mouseRelease(&scene.window,Qt::LeftButton,Qt::NoModifier,edge+QPoint(35,0));
+        QCOMPARE(ends.last()[0].toBool(),true);QVERIFY(moves.last()[2].toInt()>30);QVERIFY(moves.last()[3].toInt()<120);
+    }
+
     void indexedViewportMatchesVisibleSubsetWithContainingTitle() {
         Scene s;Project project;project.clips={{"synthetic.mp4",0,1000}};
         for(int i=0;i<3000;++i){TextOverlay cue;cue.text=QString("Cue %1").arg(i);cue.startFrame=i*20;cue.durationFrames=15;project.captions.append(cue);}

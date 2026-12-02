@@ -7,8 +7,8 @@ ColumnLayout {
     id: mixer
     required property var controller
     readonly property var audio: controller.currentAudio
-    readonly property string sourcePath: controller.audioLane === 0 ? (controller.currentClip.path || "") : controller.audioLane === 1 ? controller.voicePath : controller.musicPath
-    readonly property string sourceKey: controller.audioLane + ":" + (controller.audioLane === 0 ? (controller.currentClip.id || "") : sourcePath)
+    readonly property string sourcePath: controller.audioLane === 3 ? (controller.currentOverlay.path || "") : controller.audioLane === 0 ? (controller.currentClip.path || "") : controller.audioLane === 1 ? controller.voicePath : controller.musicPath
+    readonly property string sourceKey: controller.audioLane + ":" + (controller.audioLane === 0 ? (controller.currentClip.id || "") : controller.audioLane === 3 ? controller.selectedOverlay + ":" + sourcePath : sourcePath)
     spacing: 10
     Layout.fillWidth: true
     signal cancelEdits()
@@ -64,19 +64,19 @@ ColumnLayout {
         id: sourceChooser
         objectName: "audioSourceChoice"
         Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.topMargin: 16
-        model: ["Selected clip audio", "Narration", "Music"]
+        model: ["Selected clip audio", "Narration", "Music", "Selected overlay audio"]
         currentIndex: controller.audioLane
         Accessible.name: "Audio source to edit"
         onActivated: controller.selectAudio(currentIndex)
     }
     Label {
         visible: !mixer.audio.enabled
-        text: controller.audioLane === 0 ? "Select a clip to edit its audio." : controller.audioLane === 1 ? "Add a narration file to your project." : "Add a music file to your project."
+        text: controller.audioLane === 3 ? (controller.selectedOverlay < 0 ? "Select an overlay in Transform or on the timeline." : controller.currentOverlay.audioLoading ? "Checking overlay audio…" : "This overlay has no available audio. Images and silent videos have no sound.") : controller.audioLane === 0 ? "Select a clip to edit its audio." : controller.audioLane === 1 ? "Add a narration file to your project." : "Add a music file to your project."
         wrapMode: Text.Wrap; Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
         color: UI.Theme.muted
     }
     UI.Button {
-        visible: !mixer.audio.enabled && controller.audioLane > 0
+        visible: !mixer.audio.enabled && (controller.audioLane === 1 || controller.audioLane === 2)
         text: controller.audioLane === 1 ? "Add narration" : "Add music"
         iconName: "folder"
         Layout.leftMargin: 16; Layout.rightMargin: 16
@@ -84,7 +84,7 @@ ColumnLayout {
         onClicked: mixer.chooseFile(controller.audioLane)
     }
     RowLayout {
-        visible: mixer.audio.enabled || controller.audioLane > 0
+        visible: mixer.audio.enabled || (controller.audioLane === 1 || controller.audioLane === 2)
         Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
         Label {
             visible: mixer.audio.enabled
@@ -94,7 +94,7 @@ ColumnLayout {
         }
         UI.Button {
             text: "File…"; iconName: "more"; iconOnly: true
-            visible: controller.audioLane > 0
+            visible: (controller.audioLane === 1 || controller.audioLane === 2)
             Accessible.name: "Audio file actions"
             helpText: "Audio file actions"
             onClicked: { fileMenu.lane = controller.audioLane; recentDownloads.entries = controller.recentMusic(); fileMenu.popup() }

@@ -1,6 +1,6 @@
 # Media, audio and composition
 
-This release follows the [editing interaction design](superpowers/specs/2026-10-25-qt-quick-interaction-design.md), priorities 4–6 and 9–10; the rank-7 visual-overlay interface is paused at the user’s request. The independent [text-overlay feature](text-overlays.md) is preserved. The [titles/captions cross-check](remaining-interaction-roadmap.md) records the completed rank-8 work and its [caption guide](captions.md).
+This release follows the [editing interaction design](superpowers/specs/2026-10-25-qt-quick-interaction-design.md), priorities 4–6 and 9–10; video overlays now support picture-in-picture and independent source audio. The independent [text-overlay feature](text-overlays.md) is preserved. The [titles/captions cross-check](remaining-interaction-roadmap.md) records the completed rank-8 work and its [caption guide](captions.md).
 
 ## Choose moments before adding them
 
@@ -40,9 +40,15 @@ Export runs in a separate process. If the renderer crashes, the editor stays ope
 
 **Cancel export** stops the worker and removes its temporary output. Completed output replaces the destination atomically; canceling preserves an existing destination. A failed or canceled job offers **Retry same revision**. A completed job offers **Reveal in folder** and **Open video**. Original clip, audio, overlay and library files are protected from destination collisions. Text layouts are reused across frames in a bounded cache, preserving fonts, positions, fades, and live edits.
 
-## Visual overlays paused
+## Video overlays and narration video
 
-The extra V1–V3 video/image tracks and their add, layer and editing controls have been removed from the interface for now. Existing projects retain their saved visual-overlay data and rendering. Main-sequence editing, text/caption tracks, clip attachments for text, and canvas/transform tools remain available.
+Import a video into **Media**, select it and mark its In/Out range in **Source**. Choose **Insert as overlay** to place that range at the Project playhead. **Add overlay…** also accepts local video and images. New overlays sit at the bottom right, at 30% of their fitted size with a 4% canvas margin, and keep their aspect ratio. Their placement uses project time; older clip-attached overlays retain their connections.
+
+The **Overlays** row sits above Video. Drag a block to move it or its edges to trim. Release commits one undoable edit; Escape or lost capture cancels. Select an overlay and use **Split** at the playhead or **Delete overlay**. **Transform** offers an overlay selector for overlapping blocks, numeric project Start, source In and Length, and the existing scale, position, crop, opacity and animation tools. Arrow keys and steppers change timing by one frame. **Edit in preview** lets you drag, resize and rotate the selected picture. A saved hidden layer can be shown again from Transform; hiding a picture does not mute its sound.
+
+In **Audio**, choose **Selected overlay audio** to set its volume, mute and fades. **Selected clip audio** controls the main footage separately; Narration and Music retain their existing controls. New videos play their audio at 0 dB by default. Images and silent or unavailable videos show an explanation instead of audio controls. Opacity changes only the picture. **Solo** affects preview only; export always uses the full saved mix. The existing clipping indicator reports an overloaded mix.
+
+Preview video copies continue to use audio from the original overlay source at the saved source range. Export uses original media and the captured project revision. Older projects keep their overlays silent when opened, so existing exports do not unexpectedly change; select an overlay and unmute its audio to include it. Saving a project with overlays uses format version 10, which older editor releases cannot open. All three saved visual layers and existing attachments are retained even though the interface uses one overlay row.
 
 This removal passed all 23 automated test suites. Native Mac checks covered the simplified light/dark layouts, narrow windows with large text, caption editing and main-clip transform cancellation. The rendering/model tests remain in place for saved-project compatibility.
 
@@ -70,7 +76,7 @@ Apply is one Undo/Redo operation. Transitions outside the range retain their eff
 
 ## Files and verification
 
-New saves use project version 7, extending version 6 with separate captions and text attachments while retaining reusable assets, audio controls, per-cut settings, stable clip identities, visual layers, canvas and animation. Versions 1–6 remain loadable with their original timing, rotation and text. Original media is never modified.
+New saves with video/image overlays use project version 10, adding per-overlay audio controls. Projects without visual overlays retain version 8, or version 9 when styled text spans require it. Versions 1–9 remain loadable with their original timing, rotation, text and silent overlay audio. Original media is never modified.
 
 The advanced-editing increment passed all 21 CTest targets on macOS 15.7.3 (Apple silicon), Qt 6.12 and installed MLT 7/FFmpeg. Tests cover real PCM/AAC and MP4 pixels, source ranges, connected attachments, source-time curves/proxy origins, local overlaps, gesture undo/cancel, forced-process recovery, repaired write failures, ambiguous relinks, frozen export revisions and mid-render cancellation preserving existing output. Independent review reproduced two important problems: interleaved canvas/audio edits could corrupt undo history, and some numeric fields could commit after Escape. Both were corrected with failing-then-passing regression tests. A further real-pointer test corrected source-scrub movement after cancellation. The delivered project was rebuilt from clean sources, then rebuilt after the final audio-duration correction; its final full run passed 21/21 in 39.93 seconds with normal user-cache access. The offline-audio regression also covers saved durations without library entries, legacy loading, shorter replacement rejection and undo; focused independent review found no further important issue. Native Cocoa checks passed all eight entries, including empty-viewer import/window-title save status, light/dark layouts, 760×560 at 24 pt, direct overlay gestures, numeric Escape and focus visibility. Physical-output listening, VoiceOver, real-camera performance profiling and other operating systems remain release checks. The latest independent UI refinements are preserved: empty-viewer import, compact icons and window-title save status.
 

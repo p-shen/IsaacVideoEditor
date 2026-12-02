@@ -42,9 +42,11 @@ Open **Captions** to import SRT files or enter captions manually. Open **Files a
 
 ![Text inspector, a title positioned in the viewer, and its timing block on the timeline](docs/screenshots/add-titles.jpg)
 
+To add a narration video over your footage, select it in **Media**, mark its source range, and choose **Insert as overlay**, or use **Add overlay…**. Move and trim it on the **Overlays** row; use **Transform** to select, position, resize, split or delete overlays. New overlays appear at the bottom right. See [video overlays](docs/advanced-editing.md#video-overlays-and-narration-video) for timing and compatibility details.
+
 ### 4. Mix audio
 
-In **Audio**, choose **Selected clip audio**, **Narration**, or **Music**. Empty sources offer **Add narration** or **Add music**; **File…** contains file replacement, recent downloads and Mixkit. Narration is imported from a file; microphone recording is not built in.
+In **Audio**, choose **Selected clip audio**, **Selected overlay audio**, **Narration**, or **Music**. Main footage and narration video each have their own volume, mute and fades. Empty sources offer **Add narration** or **Add music**; **File…** contains file replacement, recent downloads and Mixkit. Narration is imported from a file; microphone recording is not built in.
 
 Volume, mute and music looping stay visible for the selected source. Open **Timing and fades** for fade lengths and narration placement, or **Preview and levels** for solo and metering. You can also drag gain lines and fade handles on the timeline. **Solo preview** affects playback only.
 
@@ -76,6 +78,7 @@ CPU, memory caches, preview quality, and background preparation adapt to availab
 
 ## More detail
 
+- [DJI SLO recovery](docs/dji-slo-recovery.md): restore normal-speed source copies through Tools, with optional companion audio.
 - [Advanced editing](docs/advanced-editing.md): source ranges, audio, recovery, transforms, and transitions.
 - [Titles](docs/text-overlays.md) and [captions/SRT](docs/captions.md): styling, timing, and clip attachments.
 - [Interface](docs/icon-ui.md) and [accessibility](docs/universal-design.md): layout and keyboard behavior.

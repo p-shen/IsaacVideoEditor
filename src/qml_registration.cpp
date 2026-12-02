@@ -4,6 +4,7 @@
 #include "preview_item.h"
 #include "quick_timeline.h"
 #include "update_checker.h"
+#include "dji_slo_recovery.h"
 #include <QQmlContext>
 #include <QGuiApplication>
 #include <QFont>
@@ -17,6 +18,7 @@ void registerEditorQmlTypes() {
     qmlRegisterType<CachedWaveform>("Isaac",1,0,"CachedWaveform");
     qmlRegisterType<QuickTimeline>("Isaac",1,0,"QuickTimeline");
     qmlRegisterType<UpdateChecker>("Isaac",1,0,"UpdateChecker");
+    qmlRegisterType<DjiSloRecovery>("Isaac",1,0,"DjiSloRecovery");
     qmlRegisterUncreatableType<EditorController>("Isaac",1,0,"EditorController","Created by the application");
     qmlRegisterUncreatableType<MediaCache>("Isaac",1,0,"MediaCache","Created by the editing controller");
 }

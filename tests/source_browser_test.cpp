@@ -29,6 +29,37 @@ private slots:
         QCOMPARE(e.assets()[0].toMap()["uses"].toInt(),2);
         e.selectClip(0); e.removeSelection(); QCOMPARE(e.assets().size(),1);
     }
+    void defaultFramingAppliesToMarkedRangesAndPreservesOverrides() {
+        EditorController e;QVERIFY(e.importMedia({fixture()}));
+        e.setDefaultClipFraming("fill",false);
+        QCOMPARE(e.project().defaultClipFraming,QString("fill"));
+        e.selectSource(0);e.seekSource(12);e.markSourceIn();e.seekSource(29);e.markSourceOut();
+        QVERIFY(e.appendSource());QCOMPARE(e.project().clips[0].transform.framing,QString("fill"));
+        e.selectClip(0);e.setTransform({{"framing","fit"}});
+        QVERIFY(e.project().clips[0].framingOverride);
+        e.setDefaultClipFraming("fit",true);
+        e.setDefaultClipFraming("fill",true);
+        QCOMPARE(e.project().clips[0].transform.framing,QString("fit"));
+        e.undo();QCOMPARE(e.project().defaultClipFraming,QString("fit"));
+        e.redo();QCOMPARE(e.project().defaultClipFraming,QString("fill"));
+        QTemporaryDir dir;QVERIFY(e.saveTo(dir.filePath("framing.json")));
+        EditorController restored;QVERIFY(restored.loadFrom(dir.filePath("framing.json")));
+        QCOMPARE(restored.project().defaultClipFraming,QString("fill"));
+        QVERIFY(restored.project().clips[0].framingOverride);
+        e.selectSource(0);e.seekSource(60);e.markSourceIn();e.seekSource(89);e.markSourceOut();
+        QVERIFY(e.appendSource());QCOMPARE(e.project().clips[1].transform.framing,QString("fill"));
+        e.undo();QCOMPARE(e.project().clips.size(),1);
+    }
+    void importedClipsInheritDefaultAndResetReturnsToIt() {
+        EditorController e;e.setDefaultClipFraming("fill");
+        QVERIFY(e.importFiles({fixture()}));
+        QCOMPARE(e.project().clips[0].transform.framing,QString("fill"));
+        e.selectClip(0);e.setTransform({{"framing","fit"}});
+        QCOMPARE(e.project().clips[0].transform.framing,QString("fit"));
+        e.resetTransform();
+        QCOMPARE(e.project().clips[0].transform.framing,QString("fill"));
+        QVERIFY(!e.project().clips[0].framingOverride);
+    }
     void rangeCursorRoundtripAndUndo() {
         EditorController e; QVERIFY(e.importMedia({fixture()})); e.selectSource(0);
         e.seekSource(30); e.markSourceIn(); e.seekSource(47); e.markSourceOut();

@@ -69,7 +69,11 @@ bool sameMedia(const Project &a,const Project &b) {
     }
     return true;
 }
-bool sameProject(const Project &a,const Project &b) {return sameMedia(a,b)&&a.textOverlays==b.textOverlays&&a.captions==b.captions&&a.burnCaptions==b.burnCaptions&&a.assets==b.assets;}
+bool sameProject(const Project &a,const Project &b) {
+    if(a.defaultClipFraming!=b.defaultClipFraming||!sameMedia(a,b)||a.textOverlays!=b.textOverlays||a.captions!=b.captions||a.burnCaptions!=b.burnCaptions||a.assets!=b.assets)return false;
+    for(int i=0;i<a.clips.size();++i)if(a.clips[i].framingOverride!=b.clips[i].framingOverride)return false;
+    return true;
+}
 QVariantList validIndices(const QVariantList &input,int count) {
     QList<int> list;
     for(const auto &v:input) { bool ok=false; int i=v.toInt(&ok); if(ok&&i>=0&&i<count&&!list.contains(i)) list.append(i); }
@@ -107,6 +111,7 @@ EditorController::EditorController(QObject *parent,const Performance::Budget &bu
     connect(this,&EditorController::projectChanged,this,&EditorController::compositionChanged);
     connect(this,&EditorController::selectionChanged,this,&EditorController::compositionChanged);
     connect(this,&EditorController::compositionChanged,this,&EditorController::transformChanged);
+    connect(this,&EditorController::sourceMetadataChanged,this,&EditorController::compositionChanged);
     connect(this,&EditorController::positionChanged,this,[this]{if(selectedOverlay_>=0||primary_>=0)emit transformChanged();});
     Media::initializeMlt();
     Media::configureOutputProfile(profile_,std::clamp(budget.previewWidth,2,3840),std::clamp(budget.previewHeight,2,2160));
@@ -217,6 +222,7 @@ void EditorController::apply(const State &s,int position,bool forceRebuild) {
     const QString sourcePath=selectedSource_>=0 && selectedSource_<project_.assets.size()?project_.assets[selectedSource_].path:QString();
     const int sourceFrames=selectedSource_>=0 && selectedSource_<project_.assets.size()?project_.assets[selectedSource_].durationFrames:0;
     resumeWhenSettled_=false; scrubbing_=skim_=false;
+    if(soloLane_==3&&project_.visualOverlays.size()!=s.project.visualOverlays.size()){soloLane_=soloOverlay_=-1;}
     project_=s.project;timelineData_=project_.timelineData();
     selectedSource_=-1; for(int i=0;i<project_.assets.size();++i)if(project_.assets[i].path==sourcePath)selectedSource_=i;
     if(selectedSource_<0 && sourceMode_){
@@ -392,7 +398,7 @@ int EditorController::splitCandidate() const {
     for(const auto &v:selection_) if(eligible(v.toInt())) return v.toInt();
     return -1;
 }
-bool EditorController::canSplit() const { return splitCandidate()>=0; }
+bool EditorController::canSplit() const { if(selectedOverlay_>=0)return position_>project_.overlayStartFrame(selectedOverlay_)&&position_<project_.overlayStartFrame(selectedOverlay_)+project_.overlayFrames(selectedOverlay_);return splitCandidate()>=0; }
 void EditorController::report(const QString &message) { noticeCanUndo_=false;notice_=message; emit stateChanged(); }
 void EditorController::dismissNotice() { noticeCanUndo_=false;notice_.clear(); emit stateChanged(); }
 
@@ -413,7 +419,7 @@ bool EditorController::addImported(Project &next,const QStringList &paths,bool a
         if(frames<1 || frames>86400*60) {problems.append(file.fileName()+": No usable media duration.");continue;}
         bool exists=false;for(const auto &a:next.assets)exists|=a.path==path;
         if(!exists){next.assets.append({path,hasVideo?"video":"audio",frames,0,0,frames});changed=true;}
-        if(append){next.clips.append({path,0,frames/60.0,!next.clips.isEmpty()});changed=true;}
+        if(append){next.clips.append({path,0,frames/60.0,!next.clips.isEmpty()});next.clips.last().transform.framing=next.defaultClipFraming;changed=true;}
     }
     return changed;
 }
@@ -516,6 +522,7 @@ void EditorController::nudgeTrim(int edge,int frames) {
     trimClip(primary_,c.inSeconds+(edge==0?frames/60.0:0),c.outSeconds+(edge==1?frames/60.0:0));
 }
 void EditorController::split() {cancelPendingVisual();
+    if(selectedOverlay_>=0){splitVisualOverlay();return;}
     int i=splitCandidate(); if(i<0) { report("Select a clip and place the playhead inside it, away from ends and crossfades."); return; }
     Project next=project_; if(next.splitClip(i,position_-timelineData_.starts.value(i))) commit(next,{i+1},i+1,"Split clip");
 }
@@ -581,17 +588,18 @@ void EditorController::setCrossfade(double seconds) {
     report(message);noticeCanUndo_=changed;emit stateChanged();
 }
 int EditorController::audioPlayableFrames(const Project &p,int lane) const {
+    if(lane==3)return p.overlayFrames(selectedOverlay_);
     if(lane==0)return primary_>=0&&primary_<p.clips.size()?p.clipFrames(p.clips[primary_]):0;
     if(lane==1)return std::max(0,std::min(qRound(sourceDuration(p.voicePath)*60),p.durationFrames()-qRound(p.voiceStartSeconds*60)));
     return p.musicLoopToEnd?p.durationFrames():std::min(p.durationFrames(),qRound(sourceDuration(p.musicPath)*60));
 }
 QVariantMap EditorController::currentAudio() const {
-    const auto &p=visibleProject();const auto a=p.audioControls(audioLane_,primary_);
-    const bool enabled=audioLane_==0?primary_>=0&&primary_<p.clips.size():!(audioLane_==1?p.voicePath:p.musicPath).isEmpty();
+    const auto &p=visibleProject();const auto a=p.audioControls(audioLane_,audioLane_==3?selectedOverlay_:primary_);
+    const bool enabled=audioLane_==3?currentOverlay().value("hasAudio").toBool():audioLane_==0?primary_>=0&&primary_<p.clips.size():!(audioLane_==1?p.voicePath:p.musicPath).isEmpty();
     return {{"gainDb",a.gainDb},{"muted",a.muted},{"fadeInFrames",a.fadeInFrames},{"fadeOutFrames",a.fadeOutFrames},
         {"startFrame",qRound(p.voiceStartSeconds*60)},{"loopToEnd",p.musicLoopToEnd},{"playableFrames",audioPlayableFrames(p,audioLane_)},{"enabled",enabled}};
 }
-void EditorController::selectAudio(int lane){cancelPendingVisual();showProject();if(lane<0||lane>2)return;if(audioPreview_)endAudioGesture(false);audioLane_=lane;transitionIndex_=-1;emit stateChanged();}
+void EditorController::selectAudio(int lane){cancelPendingVisual();showProject();if(lane<0||lane>3)return;if(audioPreview_)endAudioGesture(false);audioLane_=lane;transitionIndex_=-1;emit stateChanged();}
 void EditorController::beginAudioGesture(){cancelPendingVisual();
     showProject();
     if(visualBefore_)endVisualGesture(false);
@@ -608,8 +616,8 @@ void EditorController::endAudioGesture(bool cancel){
     commit(after,selection_,primary_,"Edit audio or transition");playWhenPrepared_|=resume;
 }
 void EditorController::updateAudio(int lane,const QVariantMap &fields){cancelPendingVisual();
-    if(lane<0||lane>2||(lane==0&&(primary_<0||primary_>=project_.clips.size())))return;
-    auto next=visibleProject();auto a=next.audioControls(lane,primary_);
+    if(lane<0||lane>3||(lane==0&&(primary_<0||primary_>=project_.clips.size()))||(lane==3&&!currentOverlay().value("hasAudio").toBool()))return;
+    auto next=visibleProject();auto a=next.audioControls(lane,lane==3?selectedOverlay_:primary_);
     for(auto it=fields.cbegin();it!=fields.cend();++it){
         const auto key=it.key();const auto value=it.value();
         if(key=="muted"||key=="loopToEnd"){
@@ -628,11 +636,11 @@ void EditorController::updateAudio(int lane,const QVariantMap &fields){cancelPen
     }
     const int playable=audioPlayableFrames(next,lane);
     a.fadeInFrames=std::min(a.fadeInFrames,playable);a.fadeOutFrames=std::min(a.fadeOutFrames,playable);
-    next.setAudioControls(lane,a,primary_);presentAudioEdit(next,"Edit audio");
+    next.setAudioControls(lane,a,lane==3?selectedOverlay_:primary_);presentAudioEdit(next,"Edit audio");
 }
 void EditorController::setSolo(int lane){
-    if(lane < -1||lane>2||(lane==0&&primary_<0))return;
-    soloLane_=soloLane_==lane?-1:lane;soloClip_=primary_;rebuild();emit stateChanged();
+    if(lane < -1||lane>3||(lane==0&&primary_<0)||(lane==3&&!currentOverlay().value("hasAudio").toBool()))return;
+    soloLane_=soloLane_==lane?-1:lane;soloClip_=primary_;soloOverlay_=selectedOverlay_;rebuild();emit stateChanged();
 }
 void EditorController::resetClipping(){masterClipped_=false;emit audioLevelsChanged();}
 QVariantList EditorController::transitionPresets() const {
@@ -769,6 +777,7 @@ void EditorController::rebuild() {
         QVector<PreviewCache::Request> requests;
         QHash<int,QString> clips,overlays;
         QHash<QString,double> durations;
+        QHash<QString,bool> hasAudio;
         QHash<QString,QString> identities;
         QString error,format;
         bool proxies=false,fallback=false;
@@ -801,11 +810,11 @@ void EditorController::rebuild() {
         auto &overlay=view.visualOverlays[row];
         if(view.visualLaneVisible[overlay.lane]){
             const auto copy=proxyCache_->readyCopy(overlay.path,overlay.sourceInFrame,overlay.sourceInFrame+view.overlayFrames(row));
-            if(!copy.path.isEmpty()){overlay.path=copy.path;overlay.sourceFrameOffset=copy.startFrame;overlay.sourceInFrame-=copy.startFrame;prepared->proxies=true;prepared->leases.append(copy.lease);}
+            if(!copy.path.isEmpty()){overlay.audioSourcePath=overlay.path;overlay.path=copy.path;overlay.sourceFrameOffset=copy.startFrame;overlay.sourceInFrame-=copy.startFrame;prepared->proxies=true;prepared->leases.append(copy.lease);}
         }
         prepared->overlays[row]=overlay.path;
     }
-    const int soloLane=soloLane_,soloClip=soloClip_;
+    const int soloLane=soloLane_,soloClip=soloLane_==3?soloOverlay_:soloClip_;
     const auto budget=performanceBudget_;
     ++preparationJobs_;preparationClock_.start();
     preparing_=true;previewStatus_="Preparing preview…";emit stateChanged();
@@ -823,6 +832,12 @@ void EditorController::rebuild() {
         for(const auto &clip:renderProject.clips){
             if(canceled())return;
             if(!metadata.contains(clip.path))metadata[clip.path]=Media::retryMediaInfo(clip.path);
+        }
+        for(const auto &o:renderProject.visualOverlays){
+            if(canceled())return;
+            if(QImageReader(o.path).canRead()){prepared->hasAudio[o.path]=false;continue;}
+            if(!metadata.contains(o.path))metadata[o.path]=Media::retryMediaInfo(o.path);
+            prepared->hasAudio[o.path]=metadata[o.path]&&metadata[o.path]->hasAudio;
         }
         const auto output=Media::projectOutputSize(renderProject,&prepared->error,true);
         if(output&&!canceled()){
@@ -847,7 +862,7 @@ void EditorController::rebuild() {
             for(int row=0;row<renderProject.clips.size()&&!canceled();++row){const auto &clip=renderProject.clips[row];addRange(clip.path,qRound(clip.inSeconds*60),qRound(clip.outSeconds*60),data.starts[row],data.frames[row]);}
             std::stable_sort(ranges.begin(),ranges.end(),[](const Range &a,const Range &b){return a.distance<b.distance;});
             for(const auto &range:ranges)prepared->requests.append(range.request);
-            const auto applySolo=[soloLane,soloClip](Project &mix){if(soloLane>=0){for(int i=0;i<mix.clips.size();++i)if(soloLane!=0||i!=soloClip)mix.clips[i].audio.muted=true;if(soloLane!=1)mix.voiceAudio.muted=true;if(soloLane!=2)mix.musicMuted=true;}};
+            const auto applySolo=[soloLane,soloClip](Project &mix){if(soloLane>=0){for(int i=0;i<mix.clips.size();++i)if(soloLane!=0||i!=soloClip)mix.clips[i].audio.muted=true;if(soloLane!=1)mix.voiceAudio.muted=true;if(soloLane!=2)mix.musicMuted=true;for(int i=0;i<mix.visualOverlays.size();++i)if(soloLane!=3||i!=soloClip)mix.visualOverlays[i].audio.muted=true;}};
             for(auto it=metadata.cbegin();it!=metadata.cend();++it)if(it.value())prepared->durations[it.key()]=it.value()->durationSeconds;
             applySolo(view);prepared->metadataMs=stage.elapsed();stage.restart();
             if(!canceled())prepared->timeline=Media::buildTimeline(view,*prepared->profile,&prepared->error,true,previous);
@@ -880,6 +895,7 @@ void EditorController::rebuild() {
                 return;
             }
             for(auto it=prepared->durations.cbegin();it!=prepared->durations.cend();++it)durations_[it.key()]=it.value();
+            for(auto it=prepared->hasAudio.cbegin();it!=prepared->hasAudio.cend();++it)sourceHasAudio_[it.key()]=it.value();
             format_=prepared->format;
             timelineProxyRequests_=prepared->requests;applyProxyRequests();
             const bool allReady=std::all_of(prepared->requests.cbegin(),prepared->requests.cend(),[this](const PreviewCache::Request &request){return !proxyCache_->readyCopy(request.source,request.inFrame,request.outFrame).path.isEmpty();});
@@ -901,7 +917,7 @@ void EditorController::exportDialog(bool optimizeForIphone) {
 
 void EditorController::attachTimeline(QObject *object) {
     auto *timeline=qobject_cast<QuickTimeline*>(object); if(!timeline) return;
-    auto refresh=[this,timeline]{if(!audioPreview_)timeline->setProject(project_,sourceDurations(),voiceDuration(),sourceDuration(project_.musicPath));};
+    auto refresh=[this,timeline]{if(!audioPreview_&&!visualBefore_)timeline->setProject(project_,sourceDurations(),voiceDuration(),sourceDuration(project_.musicPath));};
     connect(this,&EditorController::projectChanged,timeline,refresh);
     connect(this,&EditorController::sourceMetadataChanged,timeline,refresh);
     refresh();

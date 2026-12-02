@@ -13,6 +13,7 @@
 #include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
+#include <QImageReader>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -138,11 +139,12 @@ bool applyAudio(Mlt::Producer &source,Mlt::Profile &profile,const AudioControls 
 bool addAudioTrack(Mlt::Tractor &timeline, Mlt::Profile &profile,
                    const QString &path, int startFrame, int totalFrames,
                    int trackNumber, const AudioControls &controls, bool loop,
-                   QString *error) {
+                   QString *error, int sourceIn = 0) {
     auto source = openMedia(profile, path, error);
     if (!source) return false;
     source->set("video_index", -1);
-    const int sourceFrames = source->get_length();
+    if(source->get_int("audio_index")<0)return true;
+    const int sourceFrames = source->get_length()-sourceIn;
     if (sourceFrames < 1) {
         if (error) *error = QString("Audio file has no playable duration: %1").arg(path);
         return false;
@@ -158,7 +160,7 @@ bool addAudioTrack(Mlt::Tractor &timeline, Mlt::Profile &profile,
     int remaining = totalFrames - startFrame;
     while (remaining > 0) {
         const int count = std::min(sourceFrames, remaining);
-        if (track.append(*source, 0, count - 1) != 0) {
+        if (track.append(*source, sourceIn, sourceIn + count - 1) != 0) {
             if (error) *error = QString("Could not add audio file: %1").arg(path);
             return false;
         }
@@ -410,6 +412,14 @@ std::unique_ptr<Mlt::Tractor> buildTimeline(const Project &project,
         !addAudioTrack(*timeline, profile, project.musicPath, 0, total, nextAudioTrack,
                        project.audioControls(2), project.musicLoopToEnd, error)) {
         return {};
+    }
+    if(!project.musicPath.isEmpty())++nextAudioTrack;
+    for(int i=0;i<project.visualOverlays.size();++i){const auto &o=project.visualOverlays[i];
+        if(o.audio.muted||project.overlayFrames(i)<1)continue;
+        const auto path=o.audioSourcePath.isEmpty()?o.path:o.audioSourcePath;
+        if(QImageReader(path).canRead()||(allowOffline&&!QFileInfo(path).isFile()))continue;
+        const int start=project.overlayStartFrame(i);
+        if(!addAudioTrack(*timeline,profile,path,start,start+project.overlayFrames(i),nextAudioTrack++,o.audio,false,error,o.sourceInFrame+o.sourceFrameOffset))return {};
     }
     Mlt::Filter meter(profile,"audiolevel");
     if(meter.is_valid()){meter.set("iec_scale",0);timeline->attach(meter);}

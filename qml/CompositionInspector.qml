@@ -6,18 +6,20 @@ import "." as UI
 ColumnLayout {
     id: panel
     required property var controller
+    readonly property var overlay: controller.currentOverlay
     readonly property var t: controller.currentTransform
     readonly property bool hasTransform: Object.keys(t).length > 0
-    readonly property string targetKey: controller.selectedOverlay >= 0 ? "overlay:" + controller.selectedOverlay : "clip:" + (controller.currentClip.id || "")
+    readonly property string targetKey: controller.selectedOverlay >= 0 ? "overlay:" + controller.selectedOverlay + ":" + (overlay.path || "") : "clip:" + (controller.currentClip.id || "")
     readonly property bool animated: !!(t.xAnimated || t.yAnimated || t.scaleAnimated || t.rotationAnimated || t.opacityAnimated)
     property bool canvasPreview: false
     property bool customCanvas: false
+    signal editOverlayAudio()
     signal cancelEdits()
     onTargetKeyChanged: cancelEdits()
     Connections { target: controller; function onCompositionChanged() { if (!controller.visualPreviewActive) panel.canvasPreview = false } }
     Keys.onEscapePressed: event => { controller.endVisualGesture(true); panel.canvasPreview = false; event.accepted = true }
     spacing: 10
-    function focusFirst() { if (hasTransform) framingChoice.forceActiveFocus(); else canvasDetails.focusHeader() }
+    function focusFirst() { if (controller.selectedOverlay >= 0) overlayChoice.forceActiveFocus(); else if (hasTransform) framingChoice.forceActiveFocus(); else canvasDetails.focusHeader() }
     function validDimension(text) { var value = Number(text); return isFinite(value) && value >= 2 && value <= 8192 && value % 2 === 0 }
 
     component TransformField: UI.TextField {
@@ -52,12 +54,72 @@ ColumnLayout {
         Connections { target: panel; function onCancelEdits() { field.cancelEdit() } }
     }
 
+    component OverlayField: UI.TextField {
+        id: field
+        required property string timingKey
+        property string editingTarget: ""
+        property string initialText: ""
+        Layout.fillWidth: true; suffix: "s"; stepper: true
+        text: displayValue()
+        function displayValue() { return (Number(panel.overlay[timingKey] || 0)/60).toFixed(3) }
+        function restore() { text = Qt.binding(function(){ return field.displayValue() }) }
+        function cancelEdit() { editingTarget = ""; restore(); focus = false }
+        function applyFrames(value) {
+            if (editingTarget !== panel.targetKey || controller.selectedOverlay < 0) return
+            var start = panel.overlay.startFrame, sourceIn = panel.overlay.sourceInFrame, length = panel.overlay.durationFrames
+            if (timingKey === "startFrame") start = value
+            else if (timingKey === "sourceInFrame") sourceIn = value
+            else length = value
+            controller.setOverlayTiming(controller.selectedOverlay,start,sourceIn,length)
+            restore(); initialText = text
+        }
+        validator: DoubleValidator { bottom: field.timingKey === "durationFrames" ? 1/60 - .0005 : 0; top: 86400; decimals: 6; locale: "C" }
+        Accessible.name: timingKey === "startFrame" ? "Overlay start in project seconds" : timingKey === "sourceInFrame" ? "Overlay source in point in seconds" : "Overlay length in seconds"
+        onActiveFocusChanged: if (activeFocus) { editingTarget = panel.targetKey; initialText = text }
+        onEditingFinished: { if (acceptableInput && text !== initialText) applyFrames(Math.round(Number(text)*60)); restore() }
+        onStepRequested: direction => applyFrames(Math.max(timingKey === "durationFrames" ? 1 : 0,Number(panel.overlay[timingKey] || 0)+direction))
+        Keys.onEscapePressed: event => { cancelEdit(); event.accepted = true }
+        Connections { target: panel; function onCancelEdits() { field.cancelEdit() } }
+    }
+
     ColumnLayout {
         Layout.fillWidth: true; Layout.margins: 12
         spacing: 10
+        Label { text: "Video overlays"; font.weight: Font.DemiBold }
+        UI.ComboBox {
+            id: overlayChoice; objectName: "overlayChoice"
+            Layout.fillWidth: true
+            model: controller.visualOverlays.map(function(o){ return (o.index+1) + " · " + o.name })
+            currentIndex: controller.selectedOverlay
+            enabled: count > 0
+            displayText: currentIndex >= 0 ? currentText : "Select an overlay"
+            Accessible.name: "Overlay to edit"
+            onActivated: index => controller.selectVisualOverlay(index)
+        }
+        UI.Button { text: "Add overlay…"; iconName: "import"; enabled: controller.duration > 0 && !controller.loading; onClicked: controller.chooseVisualOverlay() }
+        ColumnLayout {
+            visible: controller.selectedOverlay >= 0
+            Layout.fillWidth: true
+            Label { text: "Start in project" }
+            OverlayField { objectName: "overlayStartField"; timingKey: "startFrame" }
+            Label { text: "Source in" }
+            OverlayField { objectName: "overlayInField"; timingKey: "sourceInFrame" }
+            Label { text: "Length" }
+            OverlayField { objectName: "overlayLengthField"; timingKey: "durationFrames" }
+            Label { text: "Arrow keys adjust one frame. Overlay audio follows its source range; opacity affects the picture only."; wrapMode: Text.Wrap; color: UI.Theme.muted; Layout.fillWidth: true }
+            Flow {
+                Layout.fillWidth: true; spacing: 6
+                UI.Button { objectName: "overlayAudioButton"; text: "Overlay audio"; iconName: "volume"; onClicked: { controller.selectAudio(3); panel.editOverlayAudio() } }
+                UI.Button { objectName: "splitOverlayButton"; text: "Split"; enabled: controller.canSplit; onClicked: controller.splitVisualOverlay() }
+                UI.Button { objectName: "deleteOverlayButton"; text: "Delete overlay"; iconName: "trash"; onClicked: controller.removeVisualOverlay() }
+                UI.Button { text: "Detach from clip"; visible: !!panel.overlay.attached; onClicked: controller.detachVisualOverlay() }
+            }
+            Label { visible: panel.overlay.visible === false; text: "This overlay’s picture is hidden on its saved layer."; wrapMode: Text.Wrap; Layout.fillWidth: true; color: UI.Theme.muted }
+            UI.Button { text: "Show overlay picture"; visible: panel.overlay.visible === false; onClicked: controller.setVisualLaneVisible(panel.overlay.lane,true) }
+        }
         RowLayout {
             Layout.fillWidth: true
-            Label { text: panel.hasTransform ? (controller.currentClip.name || "Selected clip") : "Select a clip to transform"; elide: Text.ElideMiddle; Layout.fillWidth: true; Layout.minimumWidth: 0; font.weight: Font.DemiBold; color: panel.hasTransform ? UI.Theme.text : UI.Theme.muted }
+            Label { text: panel.hasTransform ? (controller.selectedOverlay >= 0 ? panel.overlay.name || "Selected overlay" : controller.currentClip.name || "Selected clip") : "Select a clip to transform"; elide: Text.ElideMiddle; Layout.fillWidth: true; Layout.minimumWidth: 0; font.weight: Font.DemiBold; color: panel.hasTransform ? UI.Theme.text : UI.Theme.muted }
             UI.Button { objectName: "resetTransformButton"; visible: panel.hasTransform; text: "Reset transform"; iconName: "reset"; iconOnly: true; flat: true; helpText: "Reset this clip’s transform and all its keyframes"; onClicked: controller.resetTransform() }
         }
         ColumnLayout {
@@ -154,7 +216,22 @@ ColumnLayout {
             id: canvasDetails
             objectName: "canvasDetails"
             title: "Project canvas"
-            summary: canvasChoice.displayText
+            summary: canvasChoice.displayText + " · " + (controller.defaultClipFraming === "fill" ? "Fill" : "Fit") + " clips"
+            Label { text: "Default clip framing" }
+            UI.ComboBox {
+                objectName: "defaultClipFramingChoice"
+                Layout.fillWidth: true
+                model: ["Fit", "Fill"]
+                currentIndex: controller.defaultClipFraming === "fill" ? 1 : 0
+                Accessible.name: "Default clip framing for new clips"
+                onActivated: index => controller.setDefaultClipFraming(index ? "fill" : "fit",false)
+            }
+            UI.Button {
+                objectName: "applyDefaultFramingButton"
+                text: "Apply to existing clips"
+                helpText: "Updates clips using the project default; individual framing choices stay as they are"
+                onClicked: controller.setDefaultClipFraming(controller.defaultClipFraming,true)
+            }
             UI.ComboBox {
                 id: canvasChoice
                 objectName: "canvasPresetChoice"

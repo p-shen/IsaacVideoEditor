@@ -19,6 +19,7 @@ ApplicationWindow {
     property bool buttonFocused: activeFocusItem !== null && (activeFocusItem.hasOwnProperty("checkable") || activeFocusItem.hasOwnProperty("popup"))
     property int browserSection: 0
     property int inspectorSection: 0
+    property int lastSelectedOverlay: -1
     property int lastSelectedText: -1
     property int lastSelectedCaption: -1
     readonly property real upperMinimumHeight: Math.max(editor.sourceMode ? viewer.Layout.minimumHeight + viewerHeader.implicitHeight + viewerTransport.implicitHeight + 40 : editor.captionCount > 0 ? 320 : 210, window.font.pixelSize * 10)
@@ -93,6 +94,8 @@ ApplicationWindow {
             window.lastSourceMode = editor.sourceMode; window.lastSelectedSource = editor.selectedSource
         }
         function onSelectionChanged() {
+            if (editor.selectedOverlay >= 0 && editor.selectedOverlay !== window.lastSelectedOverlay) window.focusInspector(4,false)
+            window.lastSelectedOverlay = editor.selectedOverlay
             if (editor.selectedCaption >= 0 && editor.selectedCaption !== window.lastSelectedCaption) window.focusInspector(5,false)
             window.lastSelectedCaption = editor.selectedCaption
             if (editor.selectedText >= 0 && editor.selectedText !== window.lastSelectedText) window.focusInspector(3,false)
@@ -124,6 +127,7 @@ ApplicationWindow {
     Shortcut { sequence: "-"; enabled: !window.textEditing; onActivated: timeline.zoomOut() }
     Shortcut { sequence: "Shift+Z"; enabled: !window.textEditing; onActivated: timeline.fitToWidth() }
     UpdateChecker { id: updater; objectName: "updateChecker" }
+    DjiSloRecovery { id: djiSloRecovery; objectName: "djiSloRecovery" }
     Connections {
         target: updater
         function onRestartRequested() { window.updateCloseApproved = true; window.close() }
@@ -166,6 +170,10 @@ ApplicationWindow {
             MenuItem { text: "Rotate left 90°"; enabled: editor.selectedClip >= 0; onTriggered: editor.rotate(-90) }
             MenuItem { text: "Rotate right 90°"; enabled: editor.selectedClip >= 0; onTriggered: editor.rotate(90) }
             MenuItem { text: "Turn 180°"; enabled: editor.selectedClip >= 0; onTriggered: editor.rotate(180) }
+        }
+        Menu {
+            title: "Tools"
+            MenuItem { objectName: "djiSloRecoveryMenuItem"; text: "Recover DJI SLO…"; onTriggered: djiSloRecoveryDialog.open() }
         }
         Menu {
             title: "Help"
@@ -528,9 +536,10 @@ ApplicationWindow {
                             UI.Button { objectName: "addTextButton"; text: "Add text"; iconName: "add-text"; flat: true; enabled: editor.duration > 0; onClicked: { editor.addText(); window.focusInspector(3) } }
                         }
                         Flow {
-                            width: Math.min(timelineTools.width,captionTool.implicitWidth+transformTool.implicitWidth+4)
+                            width: Math.min(timelineTools.width,captionTool.implicitWidth+transformTool.implicitWidth+overlayTool.implicitWidth+8)
                             spacing: 4
                             UI.Button { id: captionTool; text: "Captions"; iconName: "add-text"; flat: true; onClicked: window.focusInspector(5) }
+                            UI.Button { id: overlayTool; objectName: "addOverlayButton"; text: "Add overlay…"; iconName: "import"; flat: true; enabled: editor.duration > 0 && !editor.loading; onClicked: editor.chooseVisualOverlay() }
                             UI.Button { id: transformTool; text: "Transform"; iconName: "fit"; flat: true; onClicked: { window.focusInspector(4); editor.transformMode = true } }
                         }
                         Flow {
@@ -563,6 +572,7 @@ ApplicationWindow {
                         Layout.fillWidth: true; Layout.fillHeight: true
                         position: editor.position
                         selection: editor.selectedIndices
+                        selectedOverlay: editor.selectedOverlay
                         selectedText: editor.selectedText
                         selectedCaption: editor.selectedCaption
                         selectedCaptions: editor.selectedCaptions
@@ -583,6 +593,9 @@ ApplicationWindow {
                         onSelectionRequested: (index,modifiers) => editor.selectClip(index,modifiers)
                         onCaptionSelected: (index,modifiers) => { editor.beginCaptionEdit(index,modifiers); window.focusInspector(5,false) }
                         onCaptionTimingRequested: (index,start,frames) => editor.setCaptionTiming(index,start,frames)
+                        onOverlaySelected: index => { editor.selectVisualOverlay(index); editor.beginVisualGesture(); window.focusInspector(4,false) }
+                        onOverlayTimingRequested: (index,start,sourceIn,frames) => editor.setOverlayTiming(index,start,sourceIn,frames)
+                        onOverlayGestureFinished: canceled => editor.endVisualGesture(canceled)
                         onTextSelected: index => { editor.beginTextDrag(index); window.focusInspector(3,false) }
                         onTextGestureFinished: canceled => editor.endTextDrag(canceled)
                         onTextTimingRequested: (index,start,frames) => editor.setTextTiming(index,start,frames)
@@ -657,6 +670,7 @@ ApplicationWindow {
         onAccepted: editor.selectRange(rangeFirst.value - 1,rangeLast.value - 1)
     }
     UI.PerformanceDialog { id: performanceDialog; controller: editor; viewer: viewer }
+    UI.DjiSloRecoveryDialog { id: djiSloRecoveryDialog; tool: djiSloRecovery; controller: editor }
     Dialog {
         id: exportOptionsDialog
         objectName: "exportOptionsDialog"

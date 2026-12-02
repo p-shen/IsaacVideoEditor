@@ -22,6 +22,7 @@ class QuickTimeline : public QQuickPaintedItem {
     Q_PROPERTY(QVariantList selection READ selection WRITE setSelection NOTIFY selectionChanged)
     Q_PROPERTY(int selectedCaption READ selectedCaption WRITE setSelectedCaption NOTIFY captionSelectionChanged)
     Q_PROPERTY(QVariantList selectedCaptions READ selectedCaptions WRITE setSelectedCaptions NOTIFY captionSelectionChanged)
+    Q_PROPERTY(int selectedOverlay READ selectedOverlay WRITE setSelectedOverlay NOTIFY overlaySelectionChanged)
     Q_PROPERTY(int selectedText READ selectedText WRITE setSelectedText NOTIFY textSelectionChanged)
     Q_PROPERTY(int selectedTransition READ selectedTransition WRITE setSelectedTransition NOTIFY transitionSelectionChanged)
     Q_PROPERTY(QVariantMap transitionRange READ transitionRange WRITE setTransitionRange NOTIFY transitionRangeChanged)
@@ -50,6 +51,8 @@ public:
     void setSelectedCaption(int index){if(index==selectedCaption_)return;selectedCaption_=index;emit captionSelectionChanged();invalidateContents();}
     QVariantList selectedCaptions() const {return captionSelection_;}
     void setSelectedCaptions(const QVariantList &indices){if(indices==captionSelection_)return;captionSelection_=indices;emit captionSelectionChanged();invalidateContents();}
+    int selectedOverlay() const {return selectedOverlay_;}
+    void setSelectedOverlay(int index){if(index==selectedOverlay_)return;selectedOverlay_=index;emit overlaySelectionChanged();invalidateContents();}
     int selectedText() const { return selectedText_; }
     void setSelectedText(int index);
     QVariantMap transitionRange() const {return transitionRange_;}
@@ -84,6 +87,7 @@ public:
     Q_INVOKABLE QRectF audioRect(int lane) const;
     Q_INVOKABLE QRectF transitionRect(int index) const;
     Q_INVOKABLE QRectF textRect(int index) const;
+    Q_INVOKABLE QRectF overlayRect(int index) const;
     Q_INVOKABLE QRectF captionRect(int index) const;
     Q_INVOKABLE int labelWidth() const;
     QString hoverMediaStatus() const;
@@ -95,6 +99,10 @@ signals:
     void positionChanged();
     void selectionChanged();
     void textSelectionChanged();
+    void overlaySelectionChanged();
+    void overlaySelected(int index);
+    void overlayTimingRequested(int index,int start,int sourceIn,int frames);
+    void overlayGestureFinished(bool canceled);
     void transitionSelectionChanged();
     void transitionRangeChanged();
     void captionSelectionChanged();
@@ -153,12 +161,12 @@ private:
     QImage contents_;
     bool contentsDirty_=true;
     QVariantMap transitionRange_;
-    enum class Gesture { None, Scrub, Body, TrimStart, TrimEnd, TextBody, TextStart, TextEnd, AudioMove, AudioGain, AudioFadeIn, AudioFadeOut, Transition };
+    enum class Gesture { None, Scrub, Body, TrimStart, TrimEnd, TextBody, TextStart, TextEnd, OverlayBody, OverlayStart, OverlayEnd, AudioMove, AudioGain, AudioFadeIn, AudioFadeOut, Transition };
     struct FilmTile { QRectF rect; QImage image; bool missing = false; };
     const Project &displayProject() const;
     const Project::TimelineData &timingFor(const Project &) const;
     const Project::TextTiming &textTimingFor(const Project &) const;
-    struct ItemIndexes {TimeIntervalIndex clips,titles,captions;};
+    struct ItemIndexes {TimeIntervalIndex clips,titles,captions,overlays;};
     static ItemIndexes itemIndexes(const Project &,const Project::TimelineData &,const Project::TextTiming &);
     const ItemIndexes &indexesFor(const Project &) const;
     QVector<int> visibleItems(const TimeIntervalIndex &,double margin=2) const;
@@ -166,6 +174,9 @@ private:
     int videoHeight() const;
     int audioHeight() const;
     int textHeight() const;
+    int overlayHeight() const;
+    int overlayAt(const QPointF &) const;
+    bool overlayGesture() const;
     int titleHeight() const;
     int captionHeight() const;
     void updateTextLanes();
@@ -236,6 +247,7 @@ private:
     int gestureClip_ = -1;
     int gestureAudioLane_=1,gestureTransition_=-1,selectedTransition_=-1,presetCut_=-1;
     int selectedText_=-1,gestureTextIndex_=-1;
+    int selectedOverlay_=-1,gestureOverlayIndex_=-1;
     int selectedCaption_=-1,titleLaneCount_=0,captionLaneCount_=0;
     QVariantList captionSelection_;
     QVector<int> titleLanes_,captionLanes_;

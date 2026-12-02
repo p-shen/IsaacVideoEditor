@@ -148,6 +148,7 @@ ColumnLayout {
         }
         UI.Button { objectName: "appendSourceButton"; text: "Append"; highlighted: true; visible: controller.currentSource.kind === "video"; enabled: controller.currentSource.validRange === true; helpText: "Append the marked range to the project"; onClicked: controller.appendSource() }
         UI.Button { objectName: "insertSourceButton"; text: "Insert"; visible: controller.currentSource.kind === "video"; enabled: sourceControls.insertion.valid === true; helpText: "Insert the marked range at the Project playhead\n" + (sourceControls.insertion.reason || ""); onClicked: controller.insertSource() }
+        UI.Button { objectName: "insertSourceOverlayButton"; text: "Insert as overlay"; visible: controller.currentSource.kind === "video"; enabled: controller.duration > 0 && controller.currentSource.validRange === true && !controller.loading; helpText: "Place the marked video range over the project at the Project playhead"; onClicked: controller.insertSourceOverlay() }
         UI.Button { text: "Use as narration"; visible: controller.currentSource.kind === "audio"; onClicked: controller.setVoicePathAsync(controller.currentSource.path) }
         UI.Button { text: "Use as music"; visible: controller.currentSource.kind === "audio"; onClicked: controller.setMusicPathAsync(controller.currentSource.path) }
     }

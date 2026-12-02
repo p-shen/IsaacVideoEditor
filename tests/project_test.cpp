@@ -33,7 +33,47 @@ private slots:
     void loadsVersionThreeWithoutRotation();
     void rejectsMalformedRotationSettings();
     void rejectsInvalidRotationInMemory();
+    void defaultFramingRoundTripsAndRejectsInvalidValue();
+    void insertedClipInheritsDefaultFraming();
+    void overlayAudioRoundTripsAndLegacyStaysSilent();
 };
+
+void ProjectTest::overlayAudioRoundTripsAndLegacyStaysSilent() {
+    QTemporaryDir dir;Project p;p.clips={{"base.mp4",0,2}};
+    VisualOverlay o;o.path="narration.mp4";o.durationFrames=60;o.audio={-9,false,12,18};
+    o.audioSourcePath="runtime-original.mp4";o.sourceFrameOffset=30;p.visualOverlays={o};
+    const auto path=dir.filePath("overlay.json");QVERIFY(saveProject(p,path));
+    auto loaded=loadProject(path);QVERIFY(loaded);QCOMPARE(loaded->visualOverlays[0].audio,o.audio);
+    QVERIFY(loaded->visualOverlays[0].audioSourcePath.isEmpty());QCOMPARE(loaded->visualOverlays[0].sourceFrameOffset,0);
+    QVERIFY(p.audioControls(3,0)==o.audio);p.setAudioControls(3,{-6,false,0,0},0);QCOMPARE(p.visualOverlays[0].audio.gainDb,-6.);
+    auto data=projectJson(p);data["version"]=8;auto list=data["visualOverlays"].toArray();auto legacy=list[0].toObject();legacy.remove("audio");list[0]=legacy;data["visualOverlays"]=list;
+    QFile f(path);QVERIFY(f.open(QIODevice::WriteOnly));f.write(QJsonDocument(data).toJson());f.close();
+    loaded=loadProject(path);QVERIFY(loaded);QVERIFY(loaded->visualOverlays[0].audio.muted);
+    p.visualOverlays[0].audio.gainDb=std::numeric_limits<double>::quiet_NaN();QVERIFY(!p.validate().isEmpty());
+    legacy["audio"]=QJsonObject{{"gainDb",0},{"muted","no"},{"fadeInFrames",0},{"fadeOutFrames",0}};list[0]=legacy;data["visualOverlays"]=list;
+    QVERIFY(f.open(QIODevice::WriteOnly));f.write(QJsonDocument(data).toJson());f.close();QVERIFY(!loadProject(path));
+}
+
+void ProjectTest::defaultFramingRoundTripsAndRejectsInvalidValue() {
+    QTemporaryDir dir;Project p;p.defaultClipFraming="fill";
+    p.clips={{"a.mp4",0,1},{"b.mp4",0,1}};
+    p.clips[0].transform.framing="fit";
+    p.clips[1].framingOverride=true;
+    const auto path=dir.filePath("framing.json");QVERIFY(saveProject(p,path));
+    const auto loaded=loadProject(path);QVERIFY(loaded);
+    QCOMPARE(loaded->defaultClipFraming,QString("fill"));
+    QVERIFY(!loaded->clips[0].framingOverride);
+    QCOMPARE(loaded->clips[1].transform.framing,QString("fit"));
+    QVERIFY(loaded->clips[1].framingOverride);
+    p.defaultClipFraming="crop";QVERIFY(!p.validate().isEmpty());
+}
+
+void ProjectTest::insertedClipInheritsDefaultFraming() {
+    Project p;p.defaultClipFraming="fill";
+    QCOMPARE(p.insertClipAtFrame({"a.mp4",.2,.5},0),0);
+    QCOMPARE(p.clips[0].transform.framing,QString("fill"));
+    QVERIFY(!p.clips[0].framingOverride);
+}
 
 void ProjectTest::derivedTimelineTracksMutableAndCopiedProjects() {
     Project p;p.clips={{"a.mp4",0,2},{"b.mp4",0,3},{"a.mp4",0,2}};p.crossfadeFrames=30;

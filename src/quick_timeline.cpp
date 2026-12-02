@@ -76,7 +76,7 @@ QuickTimeline::QuickTimeline(QQuickItem *parent) : QQuickPaintedItem(parent), fo
     setAntialiasing(true);
     setClip(true);
     setImplicitWidth(800);
-    setImplicitHeight(rulerHeight() + textHeight() + videoHeight() + 2 * audioHeight());
+    setImplicitHeight(rulerHeight() + textHeight() + overlayHeight() + videoHeight() + 2 * audioHeight());
     edgeTimer_.setInterval(16);
     connect(&edgeTimer_, &QTimer::timeout, this, &QuickTimeline::scrollAtEdge);
     qGuiApp->installEventFilter(this);
@@ -99,6 +99,8 @@ QuickTimeline::ItemIndexes QuickTimeline::itemIndexes(const Project &project,con
     ItemIndexes result;QVector<TimeIntervalIndex::Interval> intervals;intervals.reserve(project.clips.size());
     for(int i=0;i<project.clips.size();++i)intervals.append({timeline.starts[i],qint64(timeline.starts[i])+timeline.frames[i]});
     result.clips.reset(intervals);
+    intervals.clear();for(int i=0;i<project.visualOverlays.size();++i)intervals.append({project.overlayStartFrame(i),qint64(project.overlayStartFrame(i))+project.overlayFrames(i)});
+    result.overlays.reset(intervals);
     for(bool caption:{false,true}){intervals.clear();const auto &list=caption?project.captions:project.textOverlays;const auto &starts=caption?texts.captionStarts:texts.titleStarts;
         for(int i=0;i<list.size();++i)intervals.append({starts[i],qint64(starts[i])+list[i].durationFrames});
         (caption?result.captions:result.titles).reset(intervals);
@@ -145,7 +147,7 @@ int QuickTimeline::frameAt(double x) const {
 }
 QRectF QuickTimeline::rectForClip(const Project &p, int index) const {
     if (index < 0 || index >= p.clips.size()) return {};
-    return QRectF(xForFrame(timingFor(p).starts.value(index)), rulerHeight() + textHeight() + 8,
+    return QRectF(xForFrame(timingFor(p).starts.value(index)), rulerHeight() + textHeight() + overlayHeight() + 8,
                   std::max(1.0, p.clipFrames(p.clips[index]) * pixelsPerSecond_ / 60), videoHeight() - 16);
 }
 QRectF QuickTimeline::clipRect(int index) const { return rectForClip(displayProject(), index); }
@@ -157,6 +159,19 @@ QRectF QuickTimeline::textRect(int index) const {
 QRectF QuickTimeline::captionRect(int index) const {
     const auto &p=displayProject();if(index<0||index>=p.captions.size()||index>=captionLanes_.size())return {};
     return {xForFrame(textTimingFor(p).captionStarts[index]),qreal(rulerHeight()+titleHeight()+captionLanes_[index]*audioHeight()+5),std::max(1.0,p.captions[index].durationFrames*pixelsPerSecond_/60),qreal(audioHeight()-10)};
+}
+int QuickTimeline::overlayHeight() const {return project_.visualOverlays.isEmpty()?0:audioHeight();}
+bool QuickTimeline::overlayGesture() const {return gesture_==Gesture::OverlayBody||gesture_==Gesture::OverlayStart||gesture_==Gesture::OverlayEnd;}
+QRectF QuickTimeline::overlayRect(int index) const {
+    const auto &p=displayProject();if(index<0||index>=p.visualOverlays.size()||p.overlayFrames(index)<1)return {};
+    return {xForFrame(p.overlayStartFrame(index)),qreal(rulerHeight()+textHeight()+5),std::max(1.0,p.overlayFrames(index)*pixelsPerSecond_/60),qreal(audioHeight()-10)};
+}
+int QuickTimeline::overlayAt(const QPointF &point) const {
+    if(point.x()<labelWidth())return -1;
+    if(overlayRect(selectedOverlay_).contains(point))return selectedOverlay_;
+    const auto candidates=projectIndexes_.overlays.at(frameAt(point.x()));
+    for(int lane=2;lane>=0;--lane)for(auto it=candidates.crbegin();it!=candidates.crend();++it)if(project_.visualOverlays[*it].lane==lane&&overlayRect(*it).contains(point))return *it;
+    return -1;
 }
 int QuickTimeline::captionAt(const QPointF &point) const {
     if(point.x()<labelWidth())return -1;
@@ -176,7 +191,7 @@ QRectF QuickTimeline::audioRect(int lane) const {
     const int frames=lane==1?std::max(0,std::min(timingFor(p).duration-start,qRound(voiceDurationSeconds_*60))):
         p.musicLoopToEnd?timingFor(p).duration:std::min(timingFor(p).duration,qRound(musicDurationSeconds_*60));
     if((lane==1?p.voicePath:p.musicPath).isEmpty()||frames<=0)return {};
-    return {xForFrame(start),qreal(rulerHeight()+textHeight()+videoHeight()+(lane-1)*audioHeight()+6),frames*pixelsPerSecond_/60,qreal(audioHeight()-12)};
+    return {xForFrame(start),qreal(rulerHeight()+textHeight()+overlayHeight()+videoHeight()+(lane-1)*audioHeight()+6),frames*pixelsPerSecond_/60,qreal(audioHeight()-12)};
 }
 double QuickTimeline::gainY(const QRectF &r,double db) const {return r.bottom()-5-(std::clamp(db,-60.0,12.0)+60)/72*std::max(1.0,r.height()-20);}
 bool QuickTimeline::audioGesture() const {return gesture_==Gesture::AudioMove||gesture_==Gesture::AudioGain||gesture_==Gesture::AudioFadeIn||gesture_==Gesture::AudioFadeOut||gesture_==Gesture::Transition;}
@@ -231,7 +246,7 @@ void QuickTimeline::setProject(const Project &p, const QVector<double> &duration
     musicDurationSeconds_=std::isfinite(musicDuration)?std::max(0.0,musicDuration):0;
     project_ = p;projectTiming_=project_.timelineData();projectTextTiming_=project_.textTiming();projectIndexes_=itemIndexes(project_,projectTiming_,projectTextTiming_);
     setHoveredMedia(-1);
-    setImplicitHeight(rulerHeight()+textHeight()+videoHeight()+2*audioHeight());
+    setImplicitHeight(rulerHeight()+textHeight()+overlayHeight()+videoHeight()+2*audioHeight());
     sourceDurations_ = durations;
     voiceDurationSeconds_ = std::isfinite(voiceDuration) ? std::max(0.0, voiceDuration) : 0;
     setPosition(position_);
@@ -292,7 +307,7 @@ void QuickTimeline::setPlaying(bool playing) {
 void QuickTimeline::setFont(const QFont &font) {
     if (font_ == font) return;
     font_ = font;
-    setImplicitHeight(rulerHeight() + textHeight() + videoHeight() + 2 * audioHeight());
+    setImplicitHeight(rulerHeight() + textHeight() + overlayHeight() + videoHeight() + 2 * audioHeight());
     emit fontChanged();
     updateViewport(autoFit_);
 }
@@ -314,7 +329,7 @@ void QuickTimeline::setContentOffset(double offset) {
     invalidateContents();
 }
 void QuickTimeline::updateViewport(bool fit) {
-    updateTextLanes();setImplicitHeight(rulerHeight()+textHeight()+videoHeight()+2*audioHeight());
+    updateTextLanes();setImplicitHeight(rulerHeight()+textHeight()+overlayHeight()+videoHeight()+2*audioHeight());
     const double available = std::max(1.0, width() - labelWidth() - 36);
     if (fit) pixelsPerSecond_ = available / (projectTextTiming_.extent==0 ? 10.0 : std::max(1.0 / 60, projectTextTiming_.extent / 60.0));
     // Keep the pre-gesture extent while ripple shortening, or scroll clamping feeds back into the trim delta.
@@ -491,7 +506,7 @@ void QuickTimeline::skimAt(const QPointF &point) {
 }
 void QuickTimeline::hoverMoveEvent(QHoverEvent *event) {
     const int hoveredClip=clipAt(event->position());
-    const qreal audioTop=rulerHeight()+textHeight()+videoHeight();
+    const qreal audioTop=rulerHeight()+textHeight()+overlayHeight()+videoHeight();
     QString audioPath;
     if(event->position().x()>labelWidth()) {
         if(event->position().y()>=audioTop && event->position().y()<audioTop+audioHeight()) audioPath=project_.voicePath;
@@ -508,6 +523,7 @@ void QuickTimeline::hoverMoveEvent(QHoverEvent *event) {
     if(transitionAt(event->position())>=0){setCursor(Qt::SizeHorCursor);endSkim();event->accept();return;}
     const int text=textAt(event->position());
     if(text>=0){const auto rect=textRect(text);const double edge=std::min(9.0,rect.width()/3);setCursor(event->position().x()-rect.left()<edge||rect.right()-event->position().x()<edge?Qt::SizeHorCursor:Qt::OpenHandCursor);endSkim();event->accept();return;}
+    if(overlayAt(event->position())>=0){const auto r=overlayRect(overlayAt(event->position()));setCursor(event->position().x()-r.left()<9||r.right()-event->position().x()<9?Qt::SizeHorCursor:Qt::OpenHandCursor);endSkim();event->accept();return;}
     const int index = clipAt(event->position());
     if (index >= 0) setCursor(edgeAt(index, event->position().x()) == Gesture::Body ? Qt::OpenHandCursor : Qt::SizeHorCursor);
     else unsetCursor();
@@ -537,6 +553,10 @@ void QuickTimeline::mousePressEvent(QMouseEvent *event) {
         updateInteractive();
         emit scrubStarted();
         seekAt(event->position().x());
+    } else if (const int overlay=overlayAt(event->position());overlay>=0) {
+        const auto rect=overlayRect(overlay);const double edge=std::min(9.0,rect.width()/3);
+        gesture_=event->position().x()-rect.left()<edge?Gesture::OverlayStart:rect.right()-event->position().x()<edge?Gesture::OverlayEnd:Gesture::OverlayBody;
+        gestureOverlayIndex_=overlay;preview_=project_;previewTimingDirty_=true;emit overlaySelected(overlay);setKeepMouseGrab(true);updateInteractive();
     } else if (const int caption=captionAt(event->position());caption>=0) {
         const auto rect=captionRect(caption);const double edge=std::min(9.0,rect.width()/3);
         gesture_=event->position().x()-rect.left()<edge?Gesture::TextStart:rect.right()-event->position().x()<edge?Gesture::TextEnd:Gesture::TextBody;
@@ -562,7 +582,7 @@ void QuickTimeline::mousePressEvent(QMouseEvent *event) {
         setKeepMouseGrab(true);
         updateInteractive();
     } else {
-        const double audioTop = rulerHeight() + textHeight() + videoHeight();
+        const double audioTop = rulerHeight() + textHeight() + overlayHeight() + videoHeight();
         if (event->position().y() >= audioTop && event->position().y() < audioTop + 2 * audioHeight()){
             gestureAudioLane_=event->position().y()<audioTop+audioHeight()?1:2;emit audioSelected(gestureAudioLane_);
             const auto rect=audioRect(gestureAudioLane_);const auto a=project_.audioControls(gestureAudioLane_);
@@ -668,6 +688,17 @@ QString QuickTimeline::reorderPlacementLabel() const {
 }
 void QuickTimeline::updateGesture(Qt::KeyboardModifiers modifiers) {
     previewTimingDirty_=true;
+    if(dragging_&&overlayGesture()){
+        preview_=project_;const auto &before=project_.visualOverlays[gestureOverlayIndex_];
+        int delta=qRound((lastPoint_.x()-pressPoint_.x()+contentOffset_-pressOffset_)*60/pixelsPerSecond_);
+        int start=project_.overlayStartFrame(gestureOverlayIndex_),in=before.sourceInFrame,frames=project_.overlayFrames(gestureOverlayIndex_);
+        if(gesture_==Gesture::OverlayStart){delta=std::clamp(delta,std::max(-start,-in),frames-1);start+=delta;in+=delta;frames-=delta;}
+        else if(gesture_==Gesture::OverlayEnd)frames=std::clamp(frames+delta,1,std::max(1,projectTiming_.duration-start));
+        else start=std::clamp(start+delta,0,std::max(0,projectTiming_.duration-frames));
+        auto &o=preview_.visualOverlays[gestureOverlayIndex_];o.startFrame=start;o.hostId.clear();o.sourceInFrame=in;o.durationFrames=frames;
+        gestureText_=QString("Overlay · %1 · %2 frames").arg(timecode(start)).arg(frames);
+        emit overlayTimingRequested(gestureOverlayIndex_,start,in,frames);emit gestureChanged();updateViewport();return;
+    }
     if(dragging_&&audioGesture()){
         preview_=project_;previewTimingDirty_=true;const int delta=qRound((lastPoint_.x()-pressPoint_.x()+contentOffset_-pressOffset_)*60/pixelsPerSecond_);
         if(gesture_==Gesture::Transition){
@@ -775,6 +806,7 @@ void QuickTimeline::updateTrimComparison() {
     trimPreview_ = result;
 }
 void QuickTimeline::finishGesture(bool canceled) {
+    const bool wasOverlay=overlayGesture();
     const bool wasAudio=audioGesture();
     const Gesture action = gesture_;
     const bool dragged = dragging_;
@@ -807,8 +839,9 @@ void QuickTimeline::finishGesture(bool canceled) {
         emit groupMoveRequested(indices, boundary);
     }
     updateViewport();
-    setImplicitHeight(rulerHeight()+textHeight()+videoHeight()+2*audioHeight());
+    setImplicitHeight(rulerHeight()+textHeight()+overlayHeight()+videoHeight()+2*audioHeight());
     emit gestureChanged();
+    if(wasOverlay){gestureOverlayIndex_=-1;emit overlayGestureFinished(canceled);return;}
     if(wasAudio){gestureTransition_=-1;emit audioGestureFinished(canceled);return;}
     if (action == Gesture::Scrub) {
         if (canceled) { setPosition(scrubStart_); emit seekRequested(position_); }
@@ -990,7 +1023,7 @@ void QuickTimeline::paintContents(QPainter *painter) {
     const QColor accent = palette.color(QPalette::Highlight);
     const QColor divider = palette.color(QPalette::Mid);
     const int labels = labelWidth();
-    const int ruler = rulerHeight()+textHeight();
+    const int ruler = rulerHeight()+textHeight()+overlayHeight();
     const int video = videoHeight();
     const int audio = audioHeight();
     const Project &project = displayProject();
@@ -1005,6 +1038,7 @@ void QuickTimeline::paintContents(QPainter *painter) {
     p.setPen(text);
     if(titleHeight()>0)p.drawText(QRectF(12,rulerHeight(),labels-20,titleHeight()),Qt::AlignVCenter,"Text");
     if(captionHeight()>0)p.drawText(QRectF(12,rulerHeight()+titleHeight(),labels-20,captionHeight()),Qt::AlignVCenter,"Captions");
+    if(overlayHeight()>0){p.fillRect(QRectF(0,ruler-overlayHeight(),labels,overlayHeight()),surface);p.setPen(text);p.drawText(QRectF(12,ruler-overlayHeight(),labels-20,overlayHeight()),Qt::AlignVCenter,"Overlays");}
     p.drawText(QRectF(12, ruler, labels - 20, video), Qt::AlignVCenter, "Video");
     p.drawText(QRectF(12, ruler + video, labels - 20, audio), Qt::AlignVCenter, "Narration");
     p.drawText(QRectF(12, ruler + video + audio, labels - 20, audio), Qt::AlignVCenter, "Music");
@@ -1041,6 +1075,15 @@ void QuickTimeline::paintContents(QPainter *painter) {
         p.drawText(rect.adjusted(12,rect.height()/2,-12,-2),Qt::AlignVCenter,status);p.restore();
         if(selected){p.setPen(QPen(accent,2));for(double x:{rect.left()+4,rect.right()-4})p.drawLine(QPointF(x,rect.center().y()-8),QPointF(x,rect.center().y()+8));}
     }}
+    auto overlays=visibleItems(indexesFor(project).overlays);
+    std::stable_sort(overlays.begin(),overlays.end(),[&](int a,int b){if(a==selectedOverlay_)return false;if(b==selectedOverlay_)return true;return project.visualOverlays[a].lane<project.visualOverlays[b].lane;});
+    for(int i:overlays){const auto rect=overlayRect(i);const auto &o=project.visualOverlays[i];const bool selected=i==selectedOverlay_;
+        p.setPen(QPen(selected?accent:divider,selected?2:1));p.setBrush(blend(base,accent,selected?.3:.14));p.drawRoundedRect(rect.adjusted(1,1,-1,-1),4,4);
+        p.save();p.setClipRect(rect.adjusted(6,2,-6,-2),Qt::IntersectClip);p.setPen(text);
+        const auto label=QString::number(i+1)+"  "+QFileInfo(o.path).fileName()+(o.audio.muted?" · MUTED":"")+(!project.visualLaneVisible[o.lane]?" · Picture hidden":"");
+        p.drawText(rect.adjusted(10,0,-10,0),Qt::AlignVCenter,fm.elidedText(label,Qt::ElideRight,std::max(0,int(rect.width()-20))));p.restore();
+        if(selected){p.setPen(QPen(accent,2));for(double x:{rect.left()+4,rect.right()-4})p.drawLine(QPointF(x,rect.top()+10),QPointF(x,rect.bottom()-10));}
+    }
     const auto drawWave = [&](const QString &path, const QRectF &rect, double sourceStart, bool loop, double sourceDuration, const QColor &color, bool stateLabel) {
         const auto peaks = waveforms_.constFind(path);
         if (peaks == waveforms_.cend() || peaks->isEmpty()) {
@@ -1235,7 +1278,7 @@ void QuickTimeline::paint(QPainter *painter) {
     const QFontMetrics fm(font_);const auto palette=QGuiApplication::palette();
     const auto accent=palette.color(QPalette::Highlight),text=palette.color(QPalette::Text);
     const auto &project=displayProject();
-    const int ruler=rulerHeight()+textHeight(),video=videoHeight(),audio=audioHeight();
+    const int ruler=rulerHeight()+textHeight()+overlayHeight(),video=videoHeight(),audio=audioHeight();
     p.save();p.setClipRect(QRectF(labelWidth()+1,0,std::max(0.0,width()-labelWidth()-1),height()));
     const auto caption=captionRect(selectedCaption_);
     if(!project.clips.isEmpty()&&!caption.isEmpty()){

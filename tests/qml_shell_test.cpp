@@ -102,17 +102,26 @@ private slots:
         QVERIFY(capture("export-completed"));
         QCOMPARE(warnings.count(),0);
     }
-    void visualOverlayTracksAndActionsAreRemoved() {
+    void visualOverlayControlsAndKeyboardCancellation() {
         EditorController editor;QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);
         auto *window=load(engine,editor);QVERIFY(window);QVERIFY(editor.importFiles({fixture()}));
         for(int width:{1320,760}){
             window->resize(width,760);QVERIFY(QMetaObject::invokeMethod(window,"focusInspector",Q_ARG(QVariant,4),Q_ARG(QVariant,false)));QTest::qWait(30);
-            QVERIFY(!window->findChild<QQuickItem*>("overlayTimeline"));
-            const QStringList removed={"Add overlay","+ Overlay","Delete overlay","Detach host’s overlays","V1","V2","V3"};
-            for(auto *item:window->findChildren<QQuickItem*>())QVERIFY2(!removed.contains(item->property("text").toString()),qPrintable(item->property("text").toString()));
+            QVERIFY(window->findChild<QQuickItem*>("addOverlayButton"));
+            QVERIFY(window->findChild<QQuickItem*>("overlayChoice"));
+            QVERIFY(window->findChild<QQuickItem*>("insertSourceOverlayButton"));
             QVERIFY(window->findChild<QQuickItem*>("canvasWidthField"));QVERIFY(window->findChild<QQuickItem*>("addTextButton"));QVERIFY(window->findChild<QuickTimeline*>("timeline"));
         }
-        window->resize(1320,860);editor.selectClip(0);
+        editor.selectSource(0);editor.setSourceRange(10,70);editor.insertSourceOverlay();QTRY_VERIFY(!editor.loading());QCOMPARE(editor.project().visualOverlays.size(),1);
+        editor.selectClip(0);auto *selectionTimeline=window->findChild<QuickTimeline*>("timeline");QVERIFY(selectionTimeline);const auto overlayClick=selectionTimeline->mapToScene(selectionTimeline->overlayRect(0).center()).toPoint();
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,overlayClick);QCOMPARE(editor.selectedOverlay(),0);
+        QMetaObject::invokeMethod(window,"focusInspector",Q_ARG(QVariant,4),Q_ARG(QVariant,true));
+        auto *start=window->findChild<QQuickItem*>("overlayStartField");QVERIFY(start);QTRY_VERIFY(start->isVisible());start->forceActiveFocus();
+        QTest::keyClick(window,Qt::Key_A,Qt::ControlModifier);start->setProperty("text",QString("0.5"));QTest::keyClick(window,Qt::Key_Escape);QTest::keyClick(window,Qt::Key_Tab);QCOMPARE(editor.project().overlayStartFrame(0),0);
+        auto *timeline=window->findChild<QuickTimeline*>("timeline");QVERIFY(timeline);const auto from=timeline->mapToScene(timeline->overlayRect(0).center()).toPoint();
+        QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,from);QTest::mouseMove(window,from+QPoint(40,0));QTest::keyClick(window,Qt::Key_Escape);QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,from+QPoint(40,0));QCOMPARE(editor.project().overlayStartFrame(0),0);
+        QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,from);QTest::mouseMove(window,from+QPoint(40,0));QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,from+QPoint(40,0));QVERIFY(editor.project().overlayStartFrame(0)>0);editor.undo();QCOMPARE(editor.project().overlayStartFrame(0),0);
+        window->resize(1320,860);editor.selectVisualOverlay(0);
         const auto directory=qEnvironmentVariable("ISAAC_COMPOSITION_SCREENSHOTS");
         if(!directory.isEmpty()){
             QDir().mkpath(directory);QMetaObject::invokeMethod(window,"focusInspector",Q_ARG(QVariant,4),Q_ARG(QVariant,false));editor.setTransformMode(true);
@@ -122,6 +131,14 @@ private slots:
 
         editor.addText();QCOMPARE(editor.project().textOverlays.size(),1);editor.addCaption();QCOMPARE(editor.project().captions.size(),1);
         QCOMPARE(warnings.count(),0);
+    }
+    void coincidentOverlaysAreSelectableWithKeyboard() {
+        EditorController editor;QQmlApplicationEngine engine;auto *window=load(engine,editor);QVERIFY(window);QVERIFY(editor.importFiles({fixture()}));
+        QVERIFY(editor.addVisualOverlay(fixture(),0,0,0,60));QVERIFY(editor.addVisualOverlay(fixture(),0,2,0,60));QTRY_VERIFY(!editor.loading());
+        auto *choice=window->findChild<QQuickItem*>("overlayChoice");QVERIFY(choice);QTRY_VERIFY(choice->isVisible());choice->forceActiveFocus();
+        QTest::keyClick(window,Qt::Key_Up);QCOMPARE(editor.selectedOverlay(),0);QTest::keyClick(window,Qt::Key_Down);QCOMPARE(editor.selectedOverlay(),1);
+        auto *timeline=window->findChild<QuickTimeline*>("timeline");QVERIFY(timeline);const auto click=timeline->mapToScene(timeline->overlayRect(1).center()).toPoint();
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,click);QCOMPARE(editor.selectedOverlay(),1);
     }
     void audioDragEscapeRetainsTimelineFocusAndCancels() {
         EditorController editor;QQmlApplicationEngine engine;auto *window=load(engine,editor);QVERIFY(window);QVERIFY(editor.importFiles({fixture(),fixture()}));editor.setVoicePath(fixture());

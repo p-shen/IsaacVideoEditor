@@ -127,7 +127,7 @@ UI.Pane {
             UI.InspectorPage { UI.AudioMixer { id: audioPanel; controller: inspector.controller; Layout.fillWidth: true } }
             UI.InspectorPage { UI.CutInspector { id: cutsPanel; controller: inspector.controller; Layout.fillWidth: true } }
             UI.InspectorPage { UI.TextInspector { id: textPanel; controller: inspector.controller; Layout.fillWidth: true } }
-            UI.InspectorPage { UI.CompositionInspector { id: compositionPanel; controller: inspector.controller; Layout.fillWidth: true } }
+            UI.InspectorPage { UI.CompositionInspector { id: compositionPanel; controller: inspector.controller; Layout.fillWidth: true; onEditOverlayAudio: inspector.section = 1 } }
             UI.InspectorPage { UI.CaptionInspector { id: captionPanel; controller: inspector.controller; Layout.fillWidth: true } }
         }
     }

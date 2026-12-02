@@ -20,6 +20,33 @@ QVariantList EditorController::visualOverlays() const {
         list.append(QVariantMap{{"index",i},{"name",QFileInfo(o.path).fileName()},{"path",o.path},{"startFrame",project_.overlayStartFrame(i)},{"durationFrames",project_.overlayFrames(i)},{"sourceInFrame",o.sourceInFrame},{"lane",o.lane},{"attached",!o.hostId.isEmpty()},{"hostId",o.hostId},{"hostSourceFrame",o.hostSourceFrame},{"visible",project_.visualLaneVisible[o.lane]}});}
     return list;
 }
+QVariantMap EditorController::currentOverlay() const {
+    if(selectedOverlay_<0||selectedOverlay_>=project_.visualOverlays.size())return {};
+    auto result=visualOverlays()[selectedOverlay_].toMap();const auto &o=project_.visualOverlays[selectedOverlay_];
+    result["hasAudio"]=sourceHasAudio_.value(o.path,false)&&QFileInfo(o.path).isFile();
+    result["audioLoading"]=!sourceHasAudio_.contains(o.path);
+    return result;
+}
+void EditorController::insertSourceOverlay(){
+    if(selectedSource_<0||selectedSource_>=project_.assets.size()||duration()<1)return;
+    const auto &asset=project_.assets[selectedSource_];
+    if(asset.kind!="video"||asset.outFrame<=asset.inFrame){report("Choose a video and mark a valid source range.");return;}
+    startVisualImport({asset.path},position_,2);
+}
+void EditorController::splitVisualOverlay(){
+    cancelPendingVisual();if(audioPreview_)endAudioGesture(false);
+    if(selectedOverlay_<0||selectedOverlay_>=project_.visualOverlays.size())return;
+    const int index=selectedOverlay_,start=project_.overlayStartFrame(index),offset=position_-start,frames=project_.overlayFrames(index);
+    if(offset<=0||offset>=frames){report("Place the playhead inside the selected overlay to split it.");return;}
+    auto next=project_;auto &left=next.visualOverlays[index];auto right=left;
+    left.durationFrames=offset;left.audio.fadeOutFrames=0;left.audio.fadeInFrames=std::min(left.audio.fadeInFrames,offset);
+    right.sourceInFrame+=offset;right.durationFrames=frames-offset;right.startFrame=position_;
+    if(!right.hostId.isEmpty())for(int i=0;i<next.clips.size();++i){const int at=next.clipStartFrame(i);
+        if(position_>=at&&position_<at+next.clipFrames(next.clips[i])){right.hostId=next.clips[i].id;right.hostSourceFrame=qRound(next.clips[i].inSeconds*60)+position_-at;break;}
+    }
+    right.audio.fadeInFrames=0;right.audio.fadeOutFrames=std::min(right.audio.fadeOutFrames,right.durationFrames);
+    next.visualOverlays.insert(index+1,right);commit(next,{},-1,"Split overlay",false,-1,index+1);
+}
 QVariantList EditorController::visualLanes() const {QVariantList result;for(bool v:project_.visualLaneVisible)result.append(v);return result;}
 void EditorController::cancelPendingVisual(){if(visualBefore_){endVisualGesture(true);report("Visual preview canceled before starting another edit.");}}
 QVariantMap EditorController::canvas() const {return {{"width",project_.canvasWidth},{"height",project_.canvasHeight}};}
@@ -55,7 +82,7 @@ void EditorController::applyComposition(const Project &p,const QString &label){
         }
         for(int i=0;canUpdate&&i<p.visualOverlays.size();++i){
             const auto &next=p.visualOverlays[i],&before=project_.visualOverlays[i];
-            canUpdate=next.path==before.path&&next.lane==before.lane&&((p.overlayFrames(i)>0)==(project_.overlayFrames(i)>0));
+            canUpdate=next.path==before.path&&next.lane==before.lane&&next.audio==before.audio&&next.sourceInFrame==before.sourceInFrame&&p.overlayStartFrame(i)==project_.overlayStartFrame(i)&&p.overlayFrames(i)==project_.overlayFrames(i);
             if(canUpdate&&overlayProxyPaths_.value(i,next.path)!=next.path){
                 const auto copy=proxyCache_->readyCopy(next.path,next.sourceInFrame,next.sourceInFrame+p.overlayFrames(i));
                 canUpdate=copy.path==overlayProxyPaths_.value(i);
@@ -80,7 +107,7 @@ void EditorController::endVisualGesture(bool cancel){
     notice_=visualNoticeBefore_;emit stateChanged();
 }
 namespace {
-bool prepareVisualOverlay(const Project &p,const QString &path,int frame,int lane,int sourceInFrame,int sourceOutFrame,VisualOverlay &o,QString &error){
+bool prepareVisualOverlay(const Project &p,const QString &path,int frame,int lane,int sourceInFrame,int sourceOutFrame,VisualOverlay &o,QString &error,bool pictureInPicture=false){
     if(p.durationFrames()<1||lane<0||lane>2||!QFileInfo(path).isFile())return false;
     const bool still=QImageReader(path).canRead();auto info=still?std::optional<Media::MediaInfo>{}:Media::retryMediaInfo(path,&error);
     if(!still&&(!info||info->width<1)){error=error.isEmpty()?QString("Choose a video or image overlay."):error;return false;}
@@ -91,6 +118,18 @@ bool prepareVisualOverlay(const Project &p,const QString &path,int frame,int lan
     if(sourceOutFrame<=sourceInFrame||sourceOutFrame>sourceLength)return false;
     o.sourceInFrame=sourceInFrame;o.durationFrames=std::min(sourceOutFrame-sourceInFrame,p.durationFrames()-frame);
     for(int i=0;i<p.clips.size();++i)if(frame>=p.clipStartFrame(i)&&frame<p.clipStartFrame(i)+p.clipFrames(p.clips[i])){o.hostId=p.clips[i].id;o.hostSourceFrame=qRound(p.clips[i].inSeconds*60)+frame-p.clipStartFrame(i);break;}
+    o.audio.muted=still||!info->hasAudio;
+    if(pictureInPicture){
+        o.hostId.clear();o.transform.scale.value=.3;
+        const auto canvas=Media::projectOutputSize(p,nullptr,true);
+        QSizeF source=still?QImageReader(path).size():QSize(info->width,info->height);
+        if(!still&&info->cameraRotationDegrees%180)source.transpose();
+        if(canvas&&!source.isEmpty()){
+            const double fit=std::min(canvas->width/source.width(),canvas->height/source.height());
+            o.transform.x.value=.96-source.width()*fit*.15/canvas->width;
+            o.transform.y.value=.96-source.height()*fit*.15/canvas->height;
+        }else{o.transform.x.value=.81;o.transform.y.value=.81;}
+    }
     return true;
 }
 }
@@ -127,7 +166,7 @@ void EditorController::startVisualImport(const QStringList &paths,int frame,int 
             const auto path=QFileInfo(input).absoluteFilePath();identities[path]=SourceTiming::fingerprint(path);int first=0,last=-1;
             for(const auto &asset:snapshot.assets)if(asset.path==path){first=asset.inFrame;last=asset.outFrame;break;}
             VisualOverlay overlay;
-            if(!prepareVisualOverlay(snapshot,path,frame,lane,first,last,overlay,error)){
+            if(!prepareVisualOverlay(snapshot,path,frame,lane,first,last,overlay,error,true)){
                 if(error.isEmpty())error="The overlay or marked source range is unavailable.";break;
             }
             next->visualOverlays.append(overlay);
@@ -137,7 +176,7 @@ void EditorController::startVisualImport(const QStringList &paths,int frame,int 
             importing_=false;importMs_=importClock_.elapsed();emit stateChanged();if(revision!=projectRevision_)return;
             if(!error.isEmpty()){report(error);return;}
             for(auto it=identities.cbegin();it!=identities.cend();++it)if(SourceTiming::fingerprint(it.key())!=it.value()){report("Media changed while it was being checked. Add the overlays again.");return;}
-            showProject();commit(*next,{},-1,"Add connected overlays",false,-1,next->visualOverlays.size()-1);
+            showProject();if(commit(*next,{},-1,"Add overlays",false,-1,next->visualOverlays.size()-1))setTransformMode(true);
         },Qt::QueuedConnection);
     }));
 }
@@ -146,9 +185,9 @@ void EditorController::dropVisualMediaAsync(const QVariantList &urls,int frame,i
     for(const auto &value:urls){const auto url=value.toUrl();if(!url.isLocalFile()){report("Drop local video or image files into an overlay lane.");return;}paths.append(url.toLocalFile());}
     startVisualImport(paths,frame,lane);
 }
-void EditorController::chooseVisualOverlay(){const auto path=QFileDialog::getOpenFileName(nullptr,"Add connected video or image",{},"Visual media (*.mp4 *.mov *.m4v *.mkv *.avi *.webm *.png *.jpg *.jpeg *.webp *.bmp);;All files (*)");if(!path.isEmpty())startVisualImport({path},position_,0);}
-void EditorController::selectVisualOverlay(int index){showProject();if(index<0||index>=project_.visualOverlays.size())return;if(visualBefore_)endVisualGesture(true);if(textDragBefore_)endTextDrag(false);selectedOverlay_=index;selectedText_=-1;selectedCaption_=-1;captionSelection_.clear();selection_.clear();primary_=-1;emit selectionChanged();emit stateChanged();const int start=project_.overlayStartFrame(index);if(position_<start||position_>=start+project_.overlayFrames(index))seek(start);}
-void EditorController::removeVisualOverlay(){cancelPendingVisual();if(selectedOverlay_<0||selectedOverlay_>=project_.visualOverlays.size())return;auto next=project_;next.visualOverlays.removeAt(selectedOverlay_);commit(next,{},-1,"Remove overlay",false,-1,-1);}
+void EditorController::chooseVisualOverlay(){const auto path=QFileDialog::getOpenFileName(nullptr,"Add video or image overlay",{},"Visual media (*.mp4 *.mov *.m4v *.mkv *.avi *.webm *.png *.jpg *.jpeg *.webp *.bmp);;All files (*)");if(!path.isEmpty())startVisualImport({path},position_,2);}
+void EditorController::selectVisualOverlay(int index){showProject();if(index<0||index>=project_.visualOverlays.size())return;if(visualBefore_)endVisualGesture(true);if(textDragBefore_)endTextDrag(false);if(audioPreview_)endAudioGesture(false);const bool clearSolo=soloLane_==3&&soloOverlay_!=index;if(clearSolo)soloLane_=soloOverlay_=-1;selectedOverlay_=index;transformMode_=true;selectedText_=-1;selectedCaption_=-1;captionSelection_.clear();selection_.clear();primary_=-1;if(clearSolo)rebuild();emit selectionChanged();emit stateChanged();const int start=project_.overlayStartFrame(index);if(position_<start||position_>=start+project_.overlayFrames(index))seek(start);}
+void EditorController::removeVisualOverlay(){cancelPendingVisual();if(audioPreview_)endAudioGesture(false);if(selectedOverlay_<0||selectedOverlay_>=project_.visualOverlays.size())return;auto next=project_;next.visualOverlays.removeAt(selectedOverlay_);commit(next,{},-1,"Remove overlay",false,-1,-1);}
 void EditorController::detachVisualOverlay(){cancelPendingVisual();auto next=project_;if(next.detachOverlay(selectedOverlay_))commit(next,selection_,primary_,"Detach overlay to project time");}
 void EditorController::detachSelectedHosts(){cancelPendingVisual();if(textDragBefore_)endTextDrag(false);auto next=project_;
     for(const auto &index:selection_){const auto id=project_.clips[index.toInt()].id;
@@ -163,6 +202,7 @@ void EditorController::setOverlayTiming(int index,int start,int sourceIn,int fra
     auto next=project_;auto &o=next.visualOverlays[index];start=std::clamp(start,0,std::max(0,duration()-1));frames=std::min(frames,duration()-start);
     if(!QImageReader(o.path).canRead()){const int available=qRound(sourceDuration(o.path)*60)-sourceIn;if(available<1)return;frames=std::min(frames,available);}
     o.sourceInFrame=sourceIn;o.durationFrames=frames;
+    o.audio.fadeInFrames=std::min(o.audio.fadeInFrames,frames);o.audio.fadeOutFrames=std::min(o.audio.fadeOutFrames,frames);
     if(!o.hostId.isEmpty()){
         // Moving a connected start reconnects it to the main source frame under that start.
         for(int i=0;i<next.clips.size();++i)if(start>=next.clipStartFrame(i)&&start<next.clipStartFrame(i)+next.clipFrames(next.clips[i])){o.hostId=next.clips[i].id;o.hostSourceFrame=qRound(next.clips[i].inSeconds*60)+start-next.clipStartFrame(i);break;}
@@ -177,16 +217,22 @@ void EditorController::moveOverlayByPixels(int index,double delta,double pixelsP
     setOverlayTiming(index,start,in,frames);
 }
 void EditorController::setCanvas(int width,int height){auto next=project_;next.canvasWidth=width;next.canvasHeight=height;applyComposition(next,"Change canvas");}
+void EditorController::setDefaultClipFraming(const QString &framing,bool applyExisting){
+    if(framing!="fit"&&framing!="fill"){report("Choose Fit or Fill for default clip framing.");return;}
+    cancelPendingVisual();auto next=project_;next.defaultClipFraming=framing;
+    if(applyExisting)for(auto &clip:next.clips)if(!clip.framingOverride)clip.transform.framing=framing;
+    commit(next,selection_,primary_,"Change default clip framing");
+}
 void EditorController::setTransform(const QVariantMap &fields){
     auto next=project_;auto *t=selectedTransform(next);if(!t)return;const int f=transformSourceFrame();
-    for(auto i=fields.begin();i!=fields.end();++i){if(i.key()=="framing"){t->framing=i.value().toString();continue;}bool ok=false;const double v=i.value().toDouble(&ok);if(!ok||!std::isfinite(v)){report("Enter a finite transform value.");return;}
+    for(auto i=fields.begin();i!=fields.end();++i){if(i.key()=="framing"){t->framing=i.value().toString();if(selectedOverlay_<0&&primary_>=0)next.clips[primary_].framingOverride=true;continue;}bool ok=false;const double v=i.value().toDouble(&ok);if(!ok||!std::isfinite(v)){report("Enter a finite transform value.");return;}
         if(auto *c=curve(*t,i.key()))c->edit(f,v-(i.key()=="rotation"&&selectedOverlay_<0&&primary_>=0?project_.clips[primary_].rotationDegrees:0));
         else if(i.key()=="cropLeft")t->cropLeft=v;else if(i.key()=="cropTop")t->cropTop=v;else if(i.key()=="cropRight")t->cropRight=v;else if(i.key()=="cropBottom")t->cropBottom=v;else return;
     }
     if((fields.contains("x")||fields.contains("y"))&&!t->x.keys.isEmpty()){t->x.edit(f,t->x.valueAt(f));t->y.edit(f,t->y.valueAt(f));}
     applyComposition(next,"Change transform");
 }
-void EditorController::resetTransform(){auto next=project_;auto *t=selectedTransform(next);if(t){*t={};if(selectedOverlay_<0&&primary_>=0)next.clips[primary_].rotationDegrees=0;applyComposition(next,"Reset transform");}}
+void EditorController::resetTransform(){auto next=project_;auto *t=selectedTransform(next);if(t){*t={};if(selectedOverlay_<0&&primary_>=0){t->framing=next.defaultClipFraming;next.clips[primary_].framingOverride=false;next.clips[primary_].rotationDegrees=0;}applyComposition(next,"Reset transform");}}
 void EditorController::editKeyframe(const QString &property,const QString &action,int target){
     auto next=project_;auto *t=selectedTransform(next);if(!t)return;auto *c=curve(*t,property);if(!c)return;const int f=transformSourceFrame();
     if(action=="previous"||action=="next"){

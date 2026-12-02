@@ -52,6 +52,7 @@ int Project::insertClipAtFrame(const Clip &clip,int frame) {
     }
     if(boundary<0) return -1;
     Clip instance=clip; instance.hardCutBefore=true;
+    if(!instance.framingOverride)instance.transform.framing=defaultClipFraming;
     if(boundary<next.clips.size()) next.clips[boundary].hardCutBefore=true;
     next.clips.insert(boundary,instance);
     next.normalizeVisuals();
@@ -65,12 +66,14 @@ bool AudioControls::operator==(const AudioControls &o) const {
 AudioControls Project::audioControls(int lane,int index) const {
     if(lane==1)return voiceAudio;
     if(lane==2)return {musicDb,musicMuted,musicFadeInFrames,musicFadeOutFrames};
+    if(lane==3)return index>=0&&index<visualOverlays.size()?visualOverlays[index].audio:AudioControls{};
     return index>=0&&index<clips.size()?clips[index].audio:AudioControls{};
 }
 void Project::setAudioControls(int lane,const AudioControls &a,int index) {
     if(lane==1)voiceAudio=a;
     else if(lane==2){musicDb=a.gainDb;musicMuted=a.muted;musicFadeInFrames=a.fadeInFrames;musicFadeOutFrames=a.fadeOutFrames;}
-    else if(index>=0&&index<clips.size())clips[index].audio=a;
+    else if(lane==3){if(index>=0&&index<visualOverlays.size())visualOverlays[index].audio=a;}
+    else if(lane==0&&index>=0&&index<clips.size())clips[index].audio=a;
 }
 namespace {
 bool validAudio(const AudioControls &a) {
@@ -290,11 +293,13 @@ QString Project::validate() const {
         paths.append(a.path);
     }
     if((canvasWidth!=0||canvasHeight!=0) && (canvasWidth<2||canvasHeight<2||canvasWidth>8192||canvasHeight>8192||canvasWidth%2||canvasHeight%2))return "Canvas dimensions must be even numbers from 2 to 8192.";
+    if(defaultClipFraming!="fit"&&defaultClipFraming!="fill")return "Choose Fit or Fill for default clip framing.";
     if(visualLaneVisible.size()!=3)return "Three visual lanes are required.";
     QSet<QString> ids;
     for(const auto &c:clips){if(c.id.isEmpty()||ids.contains(c.id))return "Clip instance IDs must be unique.";ids.insert(c.id);const auto e=c.transform.validate();if(!e.isEmpty())return e;}
     for(const auto &o:visualOverlays){
         if(o.path.isEmpty()||o.sourceInFrame<0||o.durationFrames<1||qint64(o.sourceInFrame)+o.durationFrames>86400*fps||o.startFrame<0||o.startFrame>86400*fps||o.lane<0||o.lane>=3||o.hostSourceFrame<0||o.hostSourceFrame>86400*fps||(!o.hostId.isEmpty()&&!ids.contains(o.hostId)))return "An overlay has invalid timing, lane, or connection.";
+        if(!validAudio(o.audio))return "Overlay audio gain or fades are invalid.";
         const auto e=o.transform.validate();if(!e.isEmpty())return e;
     }
     if(captions.size()>10000)return "A project supports up to 10000 captions.";
@@ -336,6 +341,7 @@ QJsonObject projectJson(const Project &project) {
         if(!(clip.audio==AudioControls{}))item.insert("audio",audioJson(clip.audio));
         if(clip.transitionFrames>=0){item.insert("transitionFrames",clip.transitionFrames);item.insert("transitionType",clip.transitionType);}
         item.insert("id",clip.id);item.insert("transform",transformJson(clip.transform));
+        item.insert("framingOverride",clip.framingOverride);
         clips.append(item);
     }
     QJsonObject data{{"version", 8}, {"clips", clips},
@@ -351,9 +357,11 @@ QJsonObject projectJson(const Project &project) {
         data.insert("assets",assets);
     }
     data.insert("canvasWidth",project.canvasWidth);data.insert("canvasHeight",project.canvasHeight);
+    data.insert("defaultClipFraming",project.defaultClipFraming);
     QJsonArray visible;for(bool v:project.visualLaneVisible)visible.append(v);data.insert("visualLaneVisible",visible);
-    QJsonArray overlays;for(const auto &o:project.visualOverlays)overlays.append(QJsonObject{{"path",o.path},{"sourceInFrame",o.sourceInFrame},{"durationFrames",o.durationFrames},{"startFrame",o.startFrame},{"lane",o.lane},{"hostId",o.hostId},{"hostSourceFrame",o.hostSourceFrame},{"transform",transformJson(o.transform)}});
+    QJsonArray overlays;for(const auto &o:project.visualOverlays)overlays.append(QJsonObject{{"path",o.path},{"sourceInFrame",o.sourceInFrame},{"durationFrames",o.durationFrames},{"startFrame",o.startFrame},{"lane",o.lane},{"hostId",o.hostId},{"hostSourceFrame",o.hostSourceFrame},{"transform",transformJson(o.transform)},{"audio",audioJson(o.audio)}});
     data.insert("visualOverlays",overlays);
+    if(!overlays.isEmpty())data.insert("version",10);
     for(bool caption:{false,true}) {
         QJsonArray texts;
         for (const auto &t:caption?project.captions:project.textOverlays){
@@ -366,7 +374,7 @@ QJsonObject projectJson(const Project &project) {
             if(!t.spans.isEmpty()){
                 QJsonArray spans;for(const auto &span:t.spans){QJsonObject entry{{"start",span.start},{"length",span.length}};
                     if(!span.color.isEmpty())entry.insert("color",span.color);if(span.bold.has_value())entry.insert("bold",*span.bold);spans.append(entry);}
-                item.insert("spans",spans);data.insert("version",9);
+                item.insert("spans",spans);data.insert("version",std::max(9,data["version"].toInt()));
             }
             if(!t.hostId.isEmpty()){item.insert("hostId",t.hostId);item.insert("hostSourceFrame",t.hostSourceFrame);}
             if(t.timingNeedsReview)item.insert("timingNeedsReview",true);
@@ -409,11 +417,15 @@ std::optional<Project> loadProject(const QString &path, QString *error) {
     }
     const auto data = document.object();
     const int version = data.value("version").toInt();
-    if ((version < 1 || version > 9) || !data.value("clips").isArray()) {
+    if ((version < 1 || version > 10) || !data.value("clips").isArray()) {
         if (error) *error = "This project format is not supported.";
         return std::nullopt;
     }
     Project project;
+    if(data.contains("defaultClipFraming")){
+        if(!data["defaultClipFraming"].isString()){if(error)*error="Invalid default clip framing.";return std::nullopt;}
+        project.defaultClipFraming=data["defaultClipFraming"].toString();
+    }
     if (version>=6 && data.contains("assets")) {
         if(!data.value("assets").isArray()) { if(error)*error="The media library is invalid.";return std::nullopt; }
         for(const auto &value:data.value("assets").toArray()) {
@@ -435,7 +447,10 @@ std::optional<Project> loadProject(const QString &path, QString *error) {
             valid &= v.isObject()&&j["path"].isString()&&j["hostId"].isString();
             for(const auto &key:{"sourceInFrame","durationFrames","startFrame","lane","hostSourceFrame"})valid &= integer(j[key],0,86400*60);
             o.path=j["path"].toString();o.hostId=j["hostId"].toString();o.sourceInFrame=j["sourceInFrame"].toInt();o.durationFrames=j["durationFrames"].toInt();o.startFrame=j["startFrame"].toInt();o.lane=j["lane"].toInt();o.hostSourceFrame=j["hostSourceFrame"].toInt();
-            valid &= readTransform(j["transform"].toObject(),o.transform);project.visualOverlays.append(o);
+            valid &= readTransform(j["transform"].toObject(),o.transform);
+            if(j.contains("audio"))valid &= readAudio(j["audio"],o.audio);
+            else if(version>=10)valid=false;
+            project.visualOverlays.append(o);
         }
         if(!valid){if(error)*error="Invalid canvas or overlay data.";return std::nullopt;}
     }
@@ -528,6 +543,8 @@ std::optional<Project> loadProject(const QString &path, QString *error) {
         }
 
         if(version>=6 && (item.contains("id")||item.contains("transform"))){auto &clip=project.clips.last();clip.id=item["id"].toString();if(!readTransform(item["transform"].toObject(),clip.transform)){if(error)*error="Invalid transform data.";return std::nullopt;}}
+        if(item.contains("framingOverride")&&!item["framingOverride"].isBool()){if(error)*error="Invalid clip framing override.";return std::nullopt;}
+        clip.framingOverride=item.contains("framingOverride")?item["framingOverride"].toBool():clip.transform.framing!=project.defaultClipFraming;
     }
     // Version 1 stored transition frames on the original 30 fps timeline.
     const double crossfadeSeconds = version == 1

@@ -388,6 +388,24 @@ private slots:
         QVERIFY(apply->isVisible()); QVERIFY(cancel->isVisible()); QVERIFY(QMetaObject::invokeMethod(cancel,"clicked"));
         QVERIFY(!editor.property("visualPreviewActive").toBool()); QCOMPARE(editor.project().canvasWidth,0); QCOMPARE(editor.project().canvasHeight,0);
     }
+    void projectFramingControlUpdatesDefaultAndExistingClips() {
+        EditorController editor;QQmlApplicationEngine engine;auto *window=load(engine,editor);QVERIFY(window);
+        QVERIFY(editor.importFiles({fixture()}));QVERIFY(section(window,4));
+        auto *group=named(window,"canvasDetails");QVERIFY(group);group->setProperty("expanded",true);
+        auto *choice=named(window,"defaultClipFramingChoice");auto *apply=named(window,"applyDefaultFramingButton");
+        QVERIFY(choice);QVERIFY(apply);QTRY_VERIFY(choice->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(choice,"activated",Q_ARG(int,1)));
+        QCOMPARE(editor.project().defaultClipFraming,QString("fill"));
+        QCOMPARE(editor.project().clips[0].transform.framing,QString("fit"));
+        QVERIFY(QMetaObject::invokeMethod(apply,"clicked"));
+        QCOMPARE(editor.project().clips[0].transform.framing,QString("fill"));
+        editor.undo();QCOMPARE(editor.project().clips[0].transform.framing,QString("fit"));
+        choice->forceActiveFocus();QTest::keyClick(window,Qt::Key_Up);
+        QTRY_COMPARE(editor.project().defaultClipFraming,QString("fit"));
+        QTest::keyClick(window,Qt::Key_Space);QTest::keyClick(window,Qt::Key_Down);
+        QTest::keyClick(window,Qt::Key_Escape);
+        QCOMPARE(editor.project().defaultClipFraming,QString("fit"));
+    }
     void allPanelsRemainReachableWithLargeText() {
         EditorController editor; QQmlApplicationEngine engine; QSignalSpy warnings(&engine,&QQmlEngine::warnings);
         auto *window=load(engine,editor); QVERIFY(window); QVERIFY(editor.importFiles({fixture(),fixture()}));

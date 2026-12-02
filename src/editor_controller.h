@@ -37,8 +37,10 @@ class EditorController final : public QObject {
     Q_PROPERTY(QVariantList visualOverlays READ visualOverlays NOTIFY compositionChanged)
     Q_PROPERTY(QVariantList visualLanes READ visualLanes NOTIFY compositionChanged)
     Q_PROPERTY(int selectedOverlay READ selectedOverlay NOTIFY compositionChanged)
+    Q_PROPERTY(QVariantMap currentOverlay READ currentOverlay NOTIFY compositionChanged)
     Q_PROPERTY(QVariantMap currentTransform READ currentTransform NOTIFY transformChanged)
     Q_PROPERTY(QVariantMap canvas READ canvas NOTIFY compositionChanged)
+    Q_PROPERTY(QString defaultClipFraming READ defaultClipFraming NOTIFY projectChanged)
     Q_PROPERTY(bool transformMode READ transformMode WRITE setTransformMode NOTIFY compositionChanged)
     Q_PROPERTY(bool visualPreviewActive READ visualPreviewActive NOTIFY compositionChanged)
     Q_PROPERTY(QVariantList clips READ clips NOTIFY projectChanged)
@@ -159,8 +161,12 @@ public:
     QVariantList visualOverlays() const;
     QVariantList visualLanes() const;
     int selectedOverlay() const {return selectedOverlay_;}
+    QVariantMap currentOverlay() const;
+    Q_INVOKABLE void insertSourceOverlay();
+    Q_INVOKABLE void splitVisualOverlay();
     QVariantMap currentTransform() const;
     QVariantMap canvas() const;
+    QString defaultClipFraming() const {return project_.defaultClipFraming;}
     bool transformMode() const {return transformMode_;}
     void setTransformMode(bool enabled);
     Q_INVOKABLE bool addVisualOverlay(const QString &path,int frame=-1,int lane=0,int sourceInFrame=0,int sourceOutFrame=-1);
@@ -179,6 +185,7 @@ public:
     Q_INVOKABLE void beginVisualGesture(int overlay=-1);
     Q_INVOKABLE void endVisualGesture(bool cancel=false);
     Q_INVOKABLE void setCanvas(int width,int height);
+    Q_INVOKABLE void setDefaultClipFraming(const QString &framing,bool applyExisting=false);
     Q_INVOKABLE void setTransform(const QVariantMap &fields);
     Q_INVOKABLE void resetTransform();
     Q_INVOKABLE void editKeyframe(const QString &property,const QString &action,int targetSourceFrame=-1);
@@ -429,7 +436,7 @@ private:
     void presentAudioEdit(const Project &next,const QString &label);
     int audioPlayableFrames(const Project &project,int lane) const;
     std::optional<Project> audioPreview_;
-    int audioLane_=1,soloLane_=-1,soloClip_=-1,transitionIndex_=-1;
+    int audioLane_=1,soloLane_=-1,soloClip_=-1,soloOverlay_=-1,transitionIndex_=-1;
     quint64 transitionRangeRevision_=0;
     double masterPeak_=-60;
     bool masterClipped_=false,audioGestureWasPlaying_=false;
@@ -460,6 +467,7 @@ private:
     QString path_,format_="Auto resolution · 60 fps",previewStatus_="No media",notice_;
     bool noticeCanUndo_=false;
     mutable QHash<QString,double> durations_;
+    QHash<QString,bool> sourceHasAudio_;
     int selectedSource_=-1;
     bool sourceMode_=false,sourceViewDirty_=false,sourceScrubbing_=false;
     int sourceScrubFrame_=0;

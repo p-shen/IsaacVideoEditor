@@ -2,6 +2,8 @@
 #include "preview_item.h"
 #include "preview.h"
 #include <QQuickWindow>
+#include <QProcess>
+#include <QStandardPaths>
 #include <QMessageBox>
 #include <QAbstractButton>
 #include <QApplication>
@@ -13,6 +15,34 @@
 class CompositionControllerTest:public QObject {
  Q_OBJECT
 private slots:
+ void sourceOverlayDefaultsAndSplitUndo(){
+  EditorController c;QVERIFY(c.importFiles({QFINDTESTDATA("fixtures/seek.mp4")}));QTRY_VERIFY(!c.frame().isNull());
+  c.seek(10);c.selectSource(0);c.setSourceRange(20,80);c.insertSourceOverlay();QTRY_VERIFY(!c.loading());
+  QCOMPARE(c.project().visualOverlays.size(),1);const auto before=c.project().visualOverlays[0];
+  QVERIFY(before.hostId.isEmpty());QCOMPARE(before.sourceInFrame,20);QCOMPARE(before.durationFrames,60);QCOMPARE(before.startFrame,10);
+  QCOMPARE(before.transform.scale.value,.3);QVERIFY(before.transform.x.value>.5);QVERIFY(before.transform.y.value>.5);
+  QCOMPARE(c.selectedOverlay(),0);c.selectAudio(3);QCOMPARE(c.audioLane(),3);QTRY_VERIFY(!c.currentOverlay()["audioLoading"].toBool());QVERIFY(!c.currentAudio()["enabled"].toBool());
+  c.seek(40);c.splitVisualOverlay();QCOMPARE(c.project().visualOverlays.size(),2);
+  QCOMPARE(c.project().visualOverlays[0].durationFrames,30);QCOMPARE(c.project().visualOverlays[1].sourceInFrame,50);QCOMPARE(c.project().visualOverlays[1].startFrame,40);
+  c.undo();QCOMPARE(c.project().visualOverlays.size(),1);QCOMPARE(c.project().visualOverlays[0],before);c.redo();
+  c.beginVisualGesture(1);c.setOverlayTiming(1,50,50,20);c.endVisualGesture(true);QCOMPARE(c.project().overlayStartFrame(1),40);
+  c.removeVisualOverlay();QCOMPARE(c.project().visualOverlays.size(),1);c.undo();QCOMPARE(c.project().visualOverlays.size(),2);
+ }
+ void connectedOverlaySplitBeyondHostKeepsRequestedTime(){
+  EditorController c;const auto path=QFINDTESTDATA("fixtures/seek.mp4");QVERIFY(c.importFiles({path,path}));QVERIFY(c.addVisualOverlay(path,90,0,0,120));
+  c.seek(150);c.splitVisualOverlay();QCOMPARE(c.project().visualOverlays.size(),2);QCOMPARE(c.project().overlayStartFrame(1),150);
+ }
+ void overlayAudioEditsAndSplitFades(){
+  QTemporaryDir dir;const auto media=dir.filePath("talk.mov");QProcess create;
+  auto ffmpeg=QStandardPaths::findExecutable("ffmpeg");if(ffmpeg.isEmpty())ffmpeg="/opt/homebrew/bin/ffmpeg";
+  create.start(ffmpeg,{"-v","error","-f","lavfi","-i","color=c=blue:s=160x90:r=60:d=2","-f","lavfi","-i","sine=frequency=600:duration=2","-c:v","libx264","-c:a","pcm_s16le","-y",media});QVERIFY(create.waitForFinished(20000));QCOMPARE(create.exitCode(),0);
+  EditorController c;QVERIFY(c.importFiles({media}));c.selectSource(0);c.insertSourceOverlay();QTRY_VERIFY(!c.loading());QCOMPARE(c.project().visualOverlays.size(),1);
+  c.selectAudio(3);QTRY_VERIFY(c.currentAudio()["enabled"].toBool());c.updateAudio(3,{{"gainDb",-9.},{"fadeInFrames",20},{"fadeOutFrames",30}});
+  QCOMPARE(c.project().visualOverlays[0].audio.gainDb,-9.);c.beginAudioGesture();c.updateAudio(3,{{"gainDb",-18.}});c.endAudioGesture(true);QCOMPARE(c.project().visualOverlays[0].audio.gainDb,-9.);
+  c.seek(60);c.split();QCOMPARE(c.project().visualOverlays.size(),2);QCOMPARE(c.project().visualOverlays[0].audio.fadeInFrames,20);QCOMPARE(c.project().visualOverlays[0].audio.fadeOutFrames,0);
+  QCOMPARE(c.project().visualOverlays[1].audio.fadeInFrames,0);QCOMPARE(c.project().visualOverlays[1].audio.fadeOutFrames,30);QCOMPARE(c.project().visualOverlays[1].audio.gainDb,-9.);
+  c.selectVisualOverlay(0);c.setSolo(3);QCOMPARE(c.soloLane(),3);c.selectVisualOverlay(1);QCOMPARE(c.soloLane(),-1);c.undo();QCOMPARE(c.project().visualOverlays.size(),1);QCOMPARE(c.project().visualOverlays[0].audio.fadeOutFrames,30);
+ }
  void visualDragReturningToOriginalRestoresPixels_data(){
   QTest::addColumn<bool>("cancel");QTest::newRow("release")<<false;QTest::newRow("cancel")<<true;
  }

@@ -26,6 +26,7 @@ struct Clip {
     QString transitionType = "dissolve";
     QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     VisualTransform transform;
+    bool framingOverride = false;
     int sourceFrameOffset = 0; // Runtime proxy origin, never persisted.
 };
 
@@ -46,6 +47,8 @@ struct VisualOverlay {
     int hostSourceFrame=0;
     VisualTransform transform;
     int sourceFrameOffset=0; // Runtime proxy origin, never persisted.
+    AudioControls audio{0,true,0,0}; // Legacy overlays remain silent.
+    QString audioSourcePath; // Runtime original path when video uses a preview copy.
     bool operator==(const VisualOverlay &o) const;
 };
 
@@ -97,6 +100,7 @@ struct Project {
     QVector<VisualOverlay> visualOverlays;
     QVector<bool> visualLaneVisible{true,true,true};
     int canvasWidth=0,canvasHeight=0; // Both zero preserves legacy auto resolution.
+    QString defaultClipFraming="fit";
     int overlayStartFrame(int index) const;
     int overlayFrames(int index) const;
     void normalizeVisuals();
