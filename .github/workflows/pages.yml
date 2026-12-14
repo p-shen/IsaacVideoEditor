@@ -1,0 +1,49 @@
+name: Project website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - index.html
+      - website.css
+      - assets/isaac-logo.png
+      - assets/isaac-logo-96.png
+      - assets/fonts/PlusJakartaSans.ttf
+      - docs/screenshots/**
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - name: Prepare website
+        run: |
+          mkdir -p _site/assets/fonts _site/docs/screenshots/landing
+          cp index.html website.css _site/
+          cp assets/isaac-logo.png assets/isaac-logo-96.png _site/assets/
+          cp assets/fonts/PlusJakartaSans.ttf _site/assets/fonts/
+          cp assets/fonts/OFL.txt _site/assets/fonts/
+          cp docs/screenshots/landing/family-vlog-editor.jpg docs/screenshots/landing/family-vlog-titles.jpg docs/screenshots/landing/family-vlog-audio.jpg _site/docs/screenshots/landing/
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: _site
+      - name: Deploy website
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

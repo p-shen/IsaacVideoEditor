@@ -83,3 +83,11 @@ CPU, memory caches, preview quality, and background preparation adapt to availab
 - [Titles](docs/text-overlays.md) and [captions/SRT](docs/captions.md): styling, timing, and clip attachments.
 - [Interface](docs/icon-ui.md) and [accessibility](docs/universal-design.md): layout and keyboard behavior.
 - [Implementation notes](docs/qt-quick-migration.md): architecture and verification.
+
+## Project website
+
+The download landing page is `index.html` with styles in `website.css`. It reuses the logo, font, and screenshots already in this repository, with no framework or build dependencies. Preview from the repository root with `python3 -m http.server 8000 --bind 127.0.0.1`, then open <http://127.0.0.1:8000>.
+
+To publish, select **Settings → Pages → Build and deployment → Source → GitHub Actions**. After merging the website into `main`, the **Project website** workflow publishes only the page and its required assets. Its intended address is <https://p-shen.github.io/IsaacVideoEditor/>. You can also run the workflow manually from `main`.
+
+Download links and sizes on the page are pinned to release **0.8**. When releasing a new version, verify the uploaded packages first, then update the version, release-note links, download URLs, accessible labels, and file sizes in `index.html` together. Keep system requirements aligned with [the release guide](docs/releases.md).
