@@ -1,8 +1,12 @@
 # IsaacVideoEditor
 
+<img src="assets/isaac-logo-96.png" alt="Isaac's face, the IsaacVideoEditor logo" width="80" height="80">
+
 A local video editor for short vlogs. Trim and arrange clips, mix audio, add titles and captions, and export an MP4. No account or paid license required.
 
 Built with C++17, Qt Quick/QML, MLT, and FFmpeg.
+
+[Website](https://p-shen.github.io/IsaacVideoEditor/) · [Downloads](https://github.com/p-shen/IsaacVideoEditor/releases) · [Build instructions](docs/building.md)
 
 ## Downloads
 
@@ -32,7 +36,7 @@ Move the playhead inside a clip and click **Split**. Drag pieces to reorder them
 
 Click the ruler to seek and press **Space** to preview.
 
-![Clip inspector showing Start, Length, and rotation beside the filmstrip timeline](docs/screenshots/edit-timeline.jpg)
+![IsaacVideoEditor 0.8 editing an illustrated family vlog, with clip controls, titles, captions, and music on the timeline](docs/screenshots/landing/family-vlog-editor.jpg)
 
 ### 3. Add titles and captions
 
@@ -40,7 +44,7 @@ Click **Add text** at the playhead. Edit its words and style in **Text**, drag i
 
 Open **Captions** to import SRT files or enter captions manually. Open **Files and all captions** to export SRT or choose **Burn captions into video**. Automatic transcription is not built in.
 
-![Text inspector, a title positioned in the viewer, and its timing block on the timeline](docs/screenshots/add-titles.jpg)
+![Text inspector with A day at the park selected over an illustrated playground scene and its timing block on the timeline](docs/screenshots/landing/family-vlog-titles.jpg)
 
 To add a narration video over your footage, select it in **Media**, mark its source range, and choose **Insert as overlay**, or use **Add overlay…**. Move and trim it on the **Overlays** row; use **Transform** to select, position, resize, split or delete overlays. New overlays appear at the bottom right. See [video overlays](docs/advanced-editing.md#video-overlays-and-narration-video) for timing and compatibility details.
 
@@ -50,7 +54,7 @@ In **Audio**, choose **Selected clip audio**, **Selected overlay audio**, **Narr
 
 Volume, mute and music looping stay visible for the selected source. Open **Timing and fades** for fade lengths and narration placement, or **Preview and levels** for solo and metering. You can also drag gain lines and fade handles on the timeline. **Solo preview** affects playback only.
 
-![Audio inspector with Music selected, gain controls, and the music waveform below](docs/screenshots/mix-audio.jpg)
+![Audio inspector with Music selected beside an illustrated family picnic, with volume, looping, fades, and the soundtrack waveform below](docs/screenshots/landing/family-vlog-audio.jpg)
 
 ### 5. Save and export
 
@@ -86,8 +90,12 @@ CPU, memory caches, preview quality, and background preparation adapt to availab
 
 ## Project website
 
-The download landing page is `index.html` with styles in `website.css`. It reuses the logo, font, and screenshots already in this repository, with no framework or build dependencies. Preview from the repository root with `python3 -m http.server 8000 --bind 127.0.0.1`, then open <http://127.0.0.1:8000>.
+The landing page is live at [p-shen.github.io/IsaacVideoEditor](https://p-shen.github.io/IsaacVideoEditor/), with platform downloads and installation notes.
 
-To publish, select **Settings → Pages → Build and deployment → Source → GitHub Actions**. After merging the website into `main`, the **Project website** workflow publishes only the page and its required assets. Its intended address is <https://p-shen.github.io/IsaacVideoEditor/>. You can also run the workflow manually from `main`.
+The [page source](index.html) and [styles](website.css) use the existing font and [Isaac face logo](assets/isaac-logo.png), with no framework or build dependencies. The [family-vlog screenshots and source notes](docs/screenshots/landing/README.md) document the illustrated demo captured in the published 0.8 app. The demo footage is synthetic; the editor interface is a real capture.
+
+Preview from the repository root with `python3 -m http.server 8000 --bind 127.0.0.1`, then open <http://127.0.0.1:8000>.
+
+GitHub Pages is configured to use GitHub Actions. The [Project website workflow](.github/workflows/pages.yml) publishes changes to the website files on `main`. It uploads only the page and its required assets. You can also run the workflow manually from `main`.
 
 Download links and sizes on the page are pinned to release **0.8**. When releasing a new version, verify the uploaded packages first, then update the version, release-note links, download URLs, accessible labels, and file sizes in `index.html` together. Keep system requirements aligned with [the release guide](docs/releases.md).
